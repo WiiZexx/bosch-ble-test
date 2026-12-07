@@ -35,6 +35,15 @@
     #connect { background: #a7efcd; color: #10251c; font-weight: 700; }
     button:disabled { opacity: .48; }
     button:focus-visible { outline: 2px solid #a7efcd; outline-offset: 3px; }
+    #distance {
+      display: block;
+      margin: .25rem 0 0;
+      color: #a7efcd;
+      font-size: clamp(2.35rem, 9vw, 4rem);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    #distance-time { margin: 0; }
     #log {
       max-height: 48vh;
       overflow: auto;
@@ -61,6 +70,11 @@
         <button id="disconnect" type="button" disabled>Disconnetti</button>
       </div>
     </section>
+    <section aria-labelledby="distance-title">
+      <h2 id="distance-title">Ultima quota</h2>
+      <output id="distance" aria-labelledby="distance-title">—</output>
+      <p id="distance-time">In attesa di una misura di lunghezza.</p>
+    </section>
     <section aria-labelledby="packets-title">
       <h2 id="packets-title">Registro Bluetooth</h2>
       <p>I pacchetti vengono mostrati in esadecimale e restano nella pagina. Il contatore include tutti i pacchetti della sessione.</p>
@@ -85,8 +99,14 @@
     const enableSync = document.getElementById('enable-sync');
     const disconnect = document.getElementById('disconnect');
     const status = document.getElementById('status');
+    const distance = document.getElementById('distance');
+    const distanceTime = document.getElementById('distance-time');
     const log = document.getElementById('log');
     const count = document.getElementById('count');
+    const formatDistance = new Intl.NumberFormat('it-IT', {
+      minimumFractionDigits: 4,
+      maximumFractionDigits: 5
+    });
     const entries = [];
     let activeSession = null;
     let packetCount = 0;
@@ -108,6 +128,15 @@
       packetCount += 1;
       count.textContent = String(packetCount);
       record('Pacchetto ' + packetCount + ' · ' + bytes.length + ' byte · ' + hex.toUpperCase());
+
+      // Exchange Data Container with the 16-byte payload in single-length mode.
+      // The bottom two bits of the mode byte encode the reference edge.
+      if (bytes.length !== 20 || bytes[0] !== 0xc0 || bytes[1] !== 0x55 ||
+          bytes[2] !== 0x10 || (bytes[3] >> 2) !== 1) return;
+      const meters = value.getFloat32(7, true);
+      if (!Number.isFinite(meters) || meters < 0) return;
+      distance.textContent = formatDistance.format(meters) + ' m';
+      distanceTime.textContent = 'Ricevuta alle ' + new Date().toLocaleTimeString('it-IT') + '.';
     }
 
     function closeSession(session, message) {
