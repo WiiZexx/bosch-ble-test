@@ -21,7 +21,6 @@ const doorOptions = [...doorDialog.querySelectorAll('[data-hinge]')];
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
   select: 'Tocca una quota per modificarla. Trascina un ingombro, un’apertura o un angolo per spostarlo.',
-  pan: 'Trascina per spostare la pianta. Usa due dita per lo zoom.',
   wall: 'Traccia con Apple Pencil. Con il dito puoi selezionare e spostare la vista.',
   rectangle: 'Trascina da un angolo a quello opposto.',
   square: 'Trascina da un angolo per definire il lato.',
@@ -480,11 +479,11 @@ canvas.addEventListener('pointerdown', event => {
   const lineTool = tool === 'wall' || tool === 'obstacle-line';
   const create = event.pointerType === 'pen' || (event.pointerType === 'touch' && !lineTool);
   const selecting = tool === 'select' || !create;
-  const mode = event.button === 1 || tool === 'pan' ? 'pan' :
+  const mode = event.button === 1 ? 'pan' :
     selecting ? 'select' : ['door', 'window'].includes(tool) ? 'place' : view.dimensionAt(point) ? 'select' : 'draw';
   gesture = { id: event.pointerId, mode, origin: point, previous: point,
     edit: mode === 'select' ? editTarget(point) : null };
-  if (event.button === 0 && tool !== 'pan' && !(vertexMode && gesture.edit)) {
+  if (event.button === 0 && !(vertexMode && gesture.edit)) {
     const held = gesture;
     const target = hitPlan(project, view.toWorld(point), tolerance());
     if (target?.kind === 'wall' || target?.kind === 'obstacle') {
