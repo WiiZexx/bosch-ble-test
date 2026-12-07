@@ -363,14 +363,14 @@ export function createPlanView(canvas, projectForView) {
       if (dimension.showLabel) labels.push({ text: dimensionText(dimension), labelPoint, color });
     }
     for (const { text, labelPoint, color } of labels) label(text, labelPoint.x, labelPoint.y, color);
-    if (appearance.corners) {
-      for (const vertex of project.vertices) {
+    if (appearance.corners || appearance.handles) {
+      for (const vertex of appearance.handles ?? project.vertices) {
         const point = toScreen(vertex);
         ctx.fillStyle = background;
         ctx.strokeStyle = accent;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(point.x, point.y, 5, 0, Math.PI * 2);
+        ctx.arc(point.x, point.y, appearance.handles ? 8 : 5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }

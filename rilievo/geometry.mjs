@@ -465,6 +465,46 @@ export function measureObstacle(project, id, field, value) {
   return obstacle;
 }
 
+export function obstacleHandles(item) {
+  const { x, y } = item;
+  if (item.kind === 'line') return [{ x, y }, { x: x + Math.cos(item.angle) * item.length, y: y + Math.sin(item.angle) * item.length }];
+  if (item.kind === 'circle') return [{ x: x + item.diameter / 2, y }];
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dy]) =>
+    ({ x: x + dx * item.width / 2, y: y + dy * item.depth / 2 }));
+}
+
+export function moveObstacleHandle(project, id, index, point) {
+  const item = findEntity(project.obstacles, id, 'Ingombro');
+  assertPoint(point);
+  const handles = obstacleHandles(item);
+  if (item.kind === 'circle') {
+    const diameter = distance(item, point) * 2;
+    assertSize(diameter);
+    item.diameter = diameter;
+    delete item.measured.diameter;
+  } else if (item.kind === 'line') {
+    const [a, b] = index === 0 ? [point, handles[1]] : [handles[0], point];
+    const length = distance(a, b);
+    assertSize(length);
+    Object.assign(item, { x: a.x, y: a.y, length, angle: Math.atan2(b.y - a.y, b.x - a.x) });
+    delete item.measured.length;
+  } else {
+    const anchor = handles[(index + 2) % 4];
+    const dx = point.x - anchor.x;
+    const dy = point.y - anchor.y;
+    const width = item.kind === 'square' ? Math.max(Math.abs(dx), Math.abs(dy)) : Math.abs(dx);
+    const depth = item.kind === 'square' ? width : Math.abs(dy);
+    assertSize(width);
+    assertSize(depth);
+    Object.assign(item, { width, depth, x: anchor.x + (dx < 0 ? -1 : 1) * width / 2,
+      y: anchor.y + (dy < 0 ? -1 : 1) * depth / 2 });
+    delete item.measured.width;
+    delete item.measured.depth;
+  }
+  delete item.wallClearances;
+  return item;
+}
+
 export function moveObstacle(project, id, point, snapTolerance = 0) {
   assertPoint(point);
   const item = findEntity(project.obstacles, id, 'Ingombro');

@@ -1,6 +1,6 @@
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
-  moveCorner, moveObstacle, moveOpening, openingSegments, setDoorSwing,
+  moveCorner, moveObstacle, moveObstacleHandle, moveOpening, obstacleHandles, openingSegments, setDoorSwing,
   measureObstacleClearance, obstacleWallClearances,
   removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
@@ -40,6 +40,7 @@ let projectName = 'Nuovo rilievo';
 let settings = { ortho: true, grid: true, dimensions: true, theme: 'dark' };
 let tool = 'wall';
 let selection = null;
+let vertexMode = false;
 let draft = null;
 let marker = null;
 let gesture = null;
@@ -108,10 +109,12 @@ function commit(operation, message) {
 
 function refreshPlan() {
   view.render({ selection, draft, snap: marker, edit: gesture?.mode === 'edit' ? gesture.feedback : null,
-    corners: tool === 'select', grid: settings.grid, dimensions: settings.dimensions, light: settings.theme === 'light' });
+    handles: vertexMode ? selectionHandles(editPreview || project) : null,
+    corners: tool === 'select' && !vertexMode, grid: settings.grid, dimensions: settings.dimensions, light: settings.theme === 'light' });
 }
 
 function chooseTool(next) {
+  vertexMode = false;
   tool = next;
   draft = null;
   marker = null;
@@ -120,9 +123,9 @@ function chooseTool(next) {
   refreshPlan();
 }
 
-function itemFor(target) {
+function itemFor(target, model = project) {
   if (!target || target.kind === 'room') return null;
-  const group = target.kind === 'wall' ? project.walls : target.kind === 'obstacle' ? project.obstacles : project.openings;
+  const group = target.kind === 'wall' ? model.walls : target.kind === 'obstacle' ? model.obstacles : model.openings;
   return group.find(item => item.id === target.id) ?? null;
 }
 
@@ -306,7 +309,16 @@ const bosch = createBoschConnection({
 updateBluetooth(bosch.state);
 bosch.start();
 
-for (const button of toolButtons) button.addEventListener('click', () => chooseTool(button.dataset.tool));
+for (const button of toolButtons) {
+  button.addEventListener('click', () => chooseTool(button.dataset.tool));
+  button.addEventListener('pointerup', event => {
+    if (event.pointerType !== 'pen' || event.button > 0) return;
+    const { left, right, top, bottom } = button.getBoundingClientRect();
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) return;
+    event.preventDefault();
+    chooseTool(button.dataset.tool);
+  });
+}
 $('ble-connect').addEventListener('click', () => {
   if (['ready', 'enabling', 'listening', 'reconnecting'].includes(phase)) bosch.disconnect();
   else bosch.connect();
@@ -393,9 +405,24 @@ function pinchFrom(touches) {
 }
 function tolerance() { return Math.min(0.35, 18 / view.scale); }
 
+function selectionHandles(model) {
+  const item = itemFor(selection, model);
+  if (!item) return [];
+  if (selection.kind === 'wall') {
+    const { a, b } = getWallPoints(model, item);
+    return [a, b].map(point => ({ ...point, kind: 'corner' }));
+  }
+  if (selection.kind !== 'obstacle') return [];
+  return obstacleHandles(item).map((point, index) => ({ ...point, kind: 'obstacle-handle', id: item.id, index }));
+}
+
 function editTarget(screen) {
-  if (view.dimensionAt(screen)) return null;
   const position = view.toWorld(screen);
+  if (vertexMode) {
+    const handle = selectionHandles(project).find(point => separation(screen, view.toScreen(point)) <= 19);
+    return handle ? { ...handle, offset: { x: handle.x - position.x, y: handle.y - position.y } } : null;
+  }
+  if (view.dimensionAt(screen)) return null;
   const corner = project.vertices.find(vertex => separation(screen, view.toScreen(vertex)) <= 12);
   if (corner) return { kind: 'corner', id: corner.id, offset: { x: corner.x - position.x, y: corner.y - position.y } };
   const picked = hitPlan(project, position, tolerance());
@@ -414,6 +441,7 @@ function moveEditedItem(next, edit, screen) {
   const world = view.toWorld(screen);
   const point = { x: world.x + edit.offset.x, y: world.y + edit.offset.y };
   if (edit.kind === 'opening') return moveOpening(next, edit.id, point);
+  if (edit.kind === 'obstacle-handle') return moveObstacleHandle(next, edit.id, edit.index, point);
   if (edit.kind === 'obstacle') return moveObstacle(next, edit.id, point, Math.min(0.25, 16 / view.scale));
   return moveCorner(next, edit.id, point, tolerance(), { orthogonal: settings.ortho });
 }
@@ -456,6 +484,21 @@ canvas.addEventListener('pointerdown', event => {
     selecting || view.dimensionAt(point) ? 'select' : ['door', 'window'].includes(tool) ? 'place' : 'draw';
   gesture = { id: event.pointerId, mode, origin: point, previous: point,
     edit: mode === 'select' ? editTarget(point) : null };
+  if (event.button === 0 && tool !== 'pan' && !(vertexMode && gesture.edit)) {
+    const held = gesture;
+    const target = hitPlan(project, view.toWorld(point), tolerance());
+    if (target?.kind === 'wall' || target?.kind === 'obstacle') {
+      setTimeout(() => {
+        if (gesture !== held || held.moved) return;
+        held.mode = 'vertices';
+        selection = target;
+        chooseTool('select');
+        vertexMode = true;
+        render();
+        announce('Trascina un vertice evidenziato. Tocca fuori per uscire.');
+      }, 450);
+    }
+  }
   if (mode === 'draw') {
     const start = pointForStroke(point);
     draft = { tool, start, end: start };
@@ -485,6 +528,7 @@ canvas.addEventListener('pointermove', event => {
     if (gesture.span > 0 && next.span > 0) view.zoom(next.span / gesture.span, next.origin);
     gesture = next;
   } else if (gesture?.id === event.pointerId) {
+    if (separation(point, gesture.origin) >= 8) gesture.moved = true;
     if (gesture.mode === 'select' && separation(point, gesture.origin) >= 8) {
       gesture.mode = gesture.edit ? 'edit' : 'pan';
       if (['opening', 'obstacle'].includes(gesture.edit?.kind)) selection = { kind: gesture.edit.kind, id: gesture.edit.id };
@@ -525,6 +569,12 @@ canvas.addEventListener('pointermove', event => {
 });
 
 function selectOnPlan(point) {
+  if (vertexMode) {
+    if (editTarget(point)) return;
+    vertexMode = false;
+    selection = null;
+    return;
+  }
   const dimension = view.dimensionAt(point);
   if (dimension) {
     const { field, ...target } = dimension;
@@ -581,7 +631,7 @@ function finishPointer(event, cancelled) {
     if (!cancelled && ended.mode === 'edit') {
       commit(next => moveEditedItem(next, ended.edit, screen),
         ended.edit.kind === 'opening' ? 'Apertura spostata.' :
-          ended.edit.kind === 'obstacle' ? 'Ingombro spostato.' : 'Angolo spostato.');
+          ended.edit.kind === 'obstacle' ? 'Ingombro spostato.' : 'Vertice aggiornato.');
     }
     if (!cancelled && ended.mode === 'draw' && separation(screen, ended.origin) < 10) {
       selectOnPlan(screen);

@@ -13,7 +13,7 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
     showModal() { this.open = true; }
     close() { this.open = false; this.dispatchEvent(new Event('close')); }
     setPointerCapture() {}
-    getBoundingClientRect() { return { left: 0, top: 0, width: 900, height: 680 }; }
+    getBoundingClientRect() { return { left: 0, top: 0, right: 900, bottom: 680, width: 900, height: 680 }; }
     getContext() { return { measureText: text => ({ width: text.length * 7 }) }; }
   }
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -155,6 +155,14 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.ok(plan().obstacles[0].x > positionBeforeDrag);
   assert.equal(plan().obstacles[0].wallClearances[0].value, 1);
 
+  tools.get('wall').dispatchEvent(Object.assign(new Event('pointerup', { cancelable: true }),
+    { pointerType: 'pen', button: 0, clientX: 10, clientY: 10 }));
+  assert.match(element('tool-hint').textContent, /Traccia con Apple Pencil/);
+  pointer('pointerdown', 440, 180);
+  await new Promise(resolve => setTimeout(resolve, 480));
+  pointer('pointerup', 440, 180);
+  assert.equal(element('quote-dialog').open, false);
+  assert.match(element('tool-hint').textContent, /Tocca una quota/);
   tools.get('wall').click();
   pointer('pointerdown', 360, 330, 2, 'touch');
   pointer('pointerdown', 540, 330, 3, 'touch');
