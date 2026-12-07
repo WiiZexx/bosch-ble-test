@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F5F7F8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Borin Rilievo</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./app.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <div class="survey-app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icon.svg" width="38" height="38" alt="">
+        <h1>Borin Rilievo</h1>
+      </div>
+      <div class="project-controls" role="group" aria-label="Progetto">
+        <label class="sr-only" for="room-name">Nome della stanza</label>
+        <input id="room-name" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Nome della stanza" value="Stanza 1">
+        <button id="project-open" class="button" type="button" aria-haspopup="dialog">Progetto</button>
+      </div>
+      <section class="bluetooth" aria-label="Metro laser">
+        <div class="ble-readout">
+          <strong id="ble-status" role="status">Bosch scollegato</strong>
+          <small id="ble-last">—</small>
+        </div>
+        <button id="ble-connect" class="button primary" type="button">Connetti Bosch</button>
+        <button id="ble-sync" class="button" type="button" disabled>Attiva invio misure</button>
+      </section>
+    </header>
+
+    <div class="drawing-layout">
+      <nav class="tool-rail" aria-label="Strumenti di rilievo">
+        <div class="tool-group" role="group" aria-label="Tavola">
+          <button type="button" class="tool" data-tool="select" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1-3 6Z"/></svg>
+            <span>Seleziona</span>
+          </button>
+          <button type="button" class="tool" data-tool="pan" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18m-12-6 3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/></svg>
+            <span>Sposta</span>
+          </button>
+          <button type="button" class="tool" data-tool="wall" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4h16M8 20V8h12"/></svg>
+            <span>Muro</span>
+          </button>
+        </div>
+        <div class="tool-group" role="group" aria-label="Ingombri">
+          <button type="button" class="tool" data-tool="rectangle" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="1"/></svg>
+            <span>Rettangolo</span>
+          </button>
+          <button type="button" class="tool" data-tool="square" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/></svg>
+            <span>Quadrato</span>
+          </button>
+          <button type="button" class="tool" data-tool="circle" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>
+            <span>Cerchio</span>
+          </button>
+          <button type="button" class="tool" data-tool="obstacle-line" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 14-14"/><circle cx="5" cy="19" r="1.5"/><circle cx="19" cy="5" r="1.5"/></svg>
+            <span>Linea</span>
+          </button>
+        </div>
+        <div class="tool-group" role="group" aria-label="Aperture">
+          <button type="button" class="tool" data-tool="door" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h3m12 0h1m-13 0V6a14 14 0 0 1 12 14Z"/></svg>
+            <span>Porta</span>
+          </button>
+          <button type="button" class="tool" data-tool="window" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12h16M12 4v16"/></svg>
+            <span>Finestra</span>
+          </button>
+        </div>
+      </nav>
+
+      <main class="workspace" aria-label="Tavola di disegno">
+        <canvas id="plan-canvas" tabindex="0" aria-label="Disegno in pianta della stanza">Il browser deve supportare Canvas per usare la tavola.</canvas>
+        <div class="canvas-history" role="group" aria-label="Cronologia">
+          <button id="undo" class="icon-button" type="button" title="Annulla" aria-label="Annulla" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 4 9l5 5M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
+          </button>
+          <button id="redo" class="icon-button" type="button" title="Ripristina" aria-label="Ripristina" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg>
+          </button>
+        </div>
+        <div class="canvas-view" role="group" aria-label="Vista della tavola">
+          <button id="zoom-out" class="icon-button" type="button" title="Riduci" aria-label="Riduci zoom">−</button>
+          <button id="fit" class="icon-button" type="button" title="Inquadra disegno" aria-label="Inquadra disegno">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+          </button>
+          <button id="zoom-in" class="icon-button" type="button" title="Ingrandisci" aria-label="Aumenta zoom">+</button>
+          <button id="fullscreen" class="icon-button" type="button" title="Schermo intero" aria-label="Schermo intero" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+          </button>
+        </div>
+      </main>
+
+      <aside class="inspector" aria-label="Proprietà del rilievo">
+        <section class="inspector-panel" aria-labelledby="room-heading">
+          <div class="panel-heading">
+            <h2 id="room-heading">Stanza</h2>
+            <span id="room-area">—</span>
+          </div>
+          <button id="room-height" class="button property-action" type="button">H stanza</button>
+        </section>
+        <section class="inspector-panel selection-panel" aria-labelledby="selection-heading">
+          <div class="panel-heading">
+            <h2 id="selection-heading">Selezione</h2>
+            <button id="delete-selection" class="icon-button danger" type="button" title="Elimina elemento" aria-label="Elimina elemento" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6"/></svg>
+            </button>
+          </div>
+          <strong id="selection-label">Nessun elemento</strong>
+          <p id="selection-detail">Tocca un elemento in pianta per quotarlo.</p>
+          <div id="dimension-list" class="dimension-list"></div>
+        </section>
+        <section class="view-panel" aria-label="Aiuti al disegno">
+          <button id="toggle-ortho" class="button" type="button" aria-pressed="false">Orto</button>
+          <button id="toggle-grid" class="button" type="button" aria-pressed="true">Griglia</button>
+        </section>
+      </aside>
+    </div>
+
+    <footer class="statusbar">
+      <span id="tool-hint">Traccia un muro con Apple Pencil, con il dito o con il mouse.</span>
+      <span id="app-status" role="status"></span>
+    </footer>
+  </div>
+
+  <dialog id="quote-dialog" aria-labelledby="quote-title">
+    <header class="dialog-heading">
+      <h2 id="quote-title">Quota</h2>
+      <button id="quote-cancel" class="button" type="button">Chiudi</button>
+    </header>
+    <label id="quote-label" for="quote-value">Misura in metri</label>
+    <div class="quote-input">
+      <input id="quote-value" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0,000">
+      <span aria-hidden="true">m</span>
+    </div>
+    <p id="quote-status" role="status">Usa la prossima misura del Bosch o inserisci la quota.</p>
+    <div class="dialog-actions">
+      <button id="quote-arm" class="button primary" type="button">Usa laser</button>
+      <button id="quote-apply" class="button" type="button">Applica quota</button>
+    </div>
+  </dialog>
+
+  <dialog id="project-menu" aria-labelledby="project-title">
+    <header class="dialog-heading">
+      <h2 id="project-title">Progetto</h2>
+      <button id="project-close" class="button" type="button">Chiudi</button>
+    </header>
+    <div class="project-actions">
+      <button id="export-project" class="button" type="button">Salva copia</button>
+      <button id="import-project" class="button" type="button">Apri copia</button>
+      <button id="export-svg" class="button" type="button">Esporta pianta</button>
+      <button id="theme-toggle" class="button" type="button" aria-pressed="false">Tema scuro</button>
+      <button id="clear-project" class="button danger" type="button">Nuova stanza</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <p id="install-help">Per collegare il Bosch su iPad, apri questo indirizzo in Bluefy. Se l’app dalla schermata Home non trova il Bluetooth, riapri la pagina in Bluefy.</p>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,347 @@
+import { getWallPoints, projectToWall, wallLength } from './geometry.mjs';
+
+const metres = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 5 });
+export const formatMetres = value => metres.format(value) + ' m';
+
+function lineEnd(obstacle) {
+  return {
+    x: obstacle.x + Math.cos(obstacle.angle) * obstacle.length,
+    y: obstacle.y + Math.sin(obstacle.angle) * obstacle.length
+  };
+}
+
+function openingPoints(project, opening) {
+  const wall = getWallPoints(project, opening.wallId);
+  const length = wallLength(project, opening.wallId);
+  const dx = (wall.b.x - wall.a.x) / length;
+  const dy = (wall.b.y - wall.a.y) / length;
+  const point = offset => ({ x: wall.a.x + dx * offset, y: wall.a.y + dy * offset });
+  return [point(opening.offset - opening.width / 2), point(opening.offset + opening.width / 2)];
+}
+
+export function projectBounds(project) {
+  const points = [...project.vertices];
+  for (const obstacle of project.obstacles) {
+    if (obstacle.kind === 'line') {
+      points.push(obstacle, lineEnd(obstacle));
+    } else {
+      const halfWidth = (obstacle.diameter ?? obstacle.width) / 2;
+      const halfDepth = (obstacle.diameter ?? obstacle.depth) / 2;
+      points.push({ x: obstacle.x - halfWidth, y: obstacle.y - halfDepth },
+        { x: obstacle.x + halfWidth, y: obstacle.y + halfDepth });
+    }
+  }
+  if (!points.length) return null;
+  return points.reduce((bounds, point) => ({
+    left: Math.min(bounds.left, point.x), top: Math.min(bounds.top, point.y),
+    right: Math.max(bounds.right, point.x), bottom: Math.max(bounds.bottom, point.y)
+  }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+}
+
+function segmentDistance(point, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared)) : 0;
+  return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
+}
+
+export function hitWall(project, point, tolerance) {
+  let closest = null;
+  for (const wall of project.walls) {
+    const projection = projectToWall(project, wall, point);
+    if (projection.distance <= tolerance && (!closest || projection.distance < closest.distance)) {
+      closest = { id: wall.id, ...projection };
+    }
+  }
+  return closest;
+}
+
+export function hitPlan(project, point, tolerance) {
+  for (const opening of [...project.openings].reverse()) {
+    if (segmentDistance(point, ...openingPoints(project, opening)) <= tolerance) {
+      return { kind: 'opening', id: opening.id };
+    }
+  }
+  const wall = hitWall(project, point, tolerance);
+  if (wall) return { kind: 'wall', id: wall.id };
+  for (const obstacle of [...project.obstacles].reverse()) {
+    const dx = Math.abs(point.x - obstacle.x);
+    const dy = Math.abs(point.y - obstacle.y);
+    const hit = obstacle.kind === 'line'
+      ? segmentDistance(point, obstacle, lineEnd(obstacle)) <= tolerance
+      : obstacle.kind === 'circle'
+        ? Math.hypot(dx, dy) <= obstacle.diameter / 2 + tolerance
+        : dx <= obstacle.width / 2 + tolerance && dy <= obstacle.depth / 2 + tolerance;
+    if (hit) return { kind: 'obstacle', id: obstacle.id };
+  }
+  return null;
+}
+
+export function createPlanView(canvas, projectForView) {
+  const ctx = canvas.getContext('2d');
+  let size = { width: 0, height: 0 };
+  let camera = { x: 0, y: 0, scale: 90 };
+  let appearance = {};
+  let pendingPaint;
+  let palette;
+  let paletteTheme;
+
+  function toScreen(point) {
+    return { x: (point.x - camera.x) * camera.scale + size.width / 2,
+      y: (point.y - camera.y) * camera.scale + size.height / 2 };
+  }
+  function toWorld(point) {
+    return { x: (point.x - size.width / 2) / camera.scale + camera.x,
+      y: (point.y - size.height / 2) / camera.scale + camera.y };
+  }
+  function paint() {
+    pendingPaint = null;
+    const ratio = Math.min(window.devicePixelRatio || 1, 3);
+    const width = Math.round(size.width * ratio);
+    const height = Math.round(size.height * ratio);
+    if (!width || !height) return;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const light = appearance.light === true;
+    if (!palette || paletteTheme !== light) {
+      const style = window.getComputedStyle(document.documentElement);
+      const color = key => style.getPropertyValue('--canvas-' + key).trim();
+      palette = { ink: color('ink'), background: color('fill'), grid: color('grid'),
+        blue: color('accent'), accent: color('selected'), muted: color('muted') };
+      paletteTheme = light;
+    }
+    const { ink, background, grid, blue, accent, muted } = palette;
+    const project = projectForView();
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, size.width, size.height);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    function segment(a, b, color, weight) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = weight;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+
+    function label(text, x, y, color) {
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const width = ctx.measureText(text).width + 12;
+      ctx.fillStyle = background;
+      ctx.fillRect(x - width / 2, y - 10, width, 20);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x, y);
+    }
+
+    if (appearance.grid !== false) {
+      const min = toWorld({ x: 0, y: 0 });
+      const step = [0.1, 0.25, 0.5, 1, 2, 5, 10].find(value => value * camera.scale >= 23) ?? 20;
+      const start = toScreen({ x: Math.ceil(min.x / step) * step, y: Math.ceil(min.y / step) * step });
+      for (let x = start.x; x < size.width; x += step * camera.scale) segment({ x, y: 0 }, { x, y: size.height }, grid, 1);
+      for (let y = start.y; y < size.height; y += step * camera.scale) segment({ x: 0, y }, { x: size.width, y }, grid, 1);
+    }
+
+    const dimensions = [];
+    for (const wall of project.walls) {
+      const { a, b } = getWallPoints(project, wall);
+      const start = toScreen(a);
+      const end = toScreen(b);
+      const selected = appearance.selection?.id === wall.id;
+      if (!wall.measured && !selected) ctx.setLineDash([6, 4]);
+      segment(start, end, selected ? accent : ink, selected ? 5 : 3.5);
+      ctx.setLineDash([]);
+      const px = Math.hypot(end.x - start.x, end.y - start.y);
+      if (selected || px > 95) dimensions.push([
+        formatMetres(wallLength(project, wall)),
+        (start.x + end.x) / 2 + (end.y - start.y) / Math.max(px, 1) * 16,
+        (start.y + end.y) / 2 - (end.x - start.x) / Math.max(px, 1) * 16,
+        selected ? accent : wall.measured ? ink : muted
+      ]);
+    }
+
+    for (const opening of project.openings) {
+      const [a, b] = openingPoints(project, opening).map(toScreen);
+      const selected = appearance.selection?.id === opening.id;
+      const color = selected ? accent : blue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const span = Math.hypot(dx, dy) || 1;
+      const perpendicular = { x: -dy / span, y: dx / span };
+      segment(a, b, background, 8);
+      if (opening.kind === 'window') {
+        for (const offset of [-2, 2]) {
+          segment({ x: a.x + perpendicular.x * offset, y: a.y + perpendicular.y * offset },
+            { x: b.x + perpendicular.x * offset, y: b.y + perpendicular.y * offset }, color, 1.8);
+        }
+      } else {
+        const swung = { x: a.x + perpendicular.x * span, y: a.y + perpendicular.y * span };
+        segment(a, swung, color, 2);
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, span, Math.atan2(dy, dx), Math.atan2(dy, dx) + Math.PI / 2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      for (const point of [a, b]) {
+        segment({ x: point.x - perpendicular.x * 5, y: point.y - perpendicular.y * 5 },
+          { x: point.x + perpendicular.x * 5, y: point.y + perpendicular.y * 5 }, color, 2);
+      }
+    }
+
+    for (const obstacle of project.obstacles) {
+      const a = toScreen(obstacle);
+      const selected = appearance.selection?.id === obstacle.id;
+      const color = selected ? accent : blue;
+      if (obstacle.kind === 'line') {
+        segment(a, toScreen(lineEnd(obstacle)), color, selected ? 4 : 2);
+        continue;
+      }
+      ctx.beginPath();
+      if (obstacle.kind === 'circle') {
+        ctx.arc(a.x, a.y, obstacle.diameter * camera.scale / 2, 0, 2 * Math.PI);
+      } else {
+        const width = obstacle.width * camera.scale;
+        const depth = obstacle.depth * camera.scale;
+        ctx.rect(a.x - width / 2, a.y - depth / 2, width, depth);
+      }
+      ctx.fillStyle = light ? '#b9dbed88' : '#326d9055';
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = selected ? 3 : 1.75;
+      ctx.stroke();
+    }
+
+    for (const args of dimensions) label(...args);
+    if (appearance.draft) {
+      const { start, end, tool } = appearance.draft;
+      const a = toScreen(start);
+      const b = toScreen(end);
+      ctx.setLineDash([6, 5]);
+      if (['wall', 'obstacle-line'].includes(tool)) {
+        segment(a, b, accent, 3);
+        if (Math.hypot(a.x - b.x, a.y - b.y) > 48) {
+          label(formatMetres(Math.hypot(end.x - start.x, end.y - start.y)), (a.x + b.x) / 2, (a.y + b.y) / 2 - 16, accent);
+        }
+      } else {
+        ctx.beginPath();
+        if (tool === 'circle') {
+          const radius = Math.hypot(a.x - b.x, a.y - b.y);
+          ctx.arc(a.x, a.y, radius, 0, 2 * Math.PI);
+        } else {
+          const width = b.x - a.x;
+          const height = b.y - a.y;
+          const side = Math.max(Math.abs(width), Math.abs(height));
+          ctx.rect(a.x, a.y, tool === 'square' ? side * (Math.sign(width) || 1) : width,
+            tool === 'square' ? side * (Math.sign(height) || 1) : height);
+        }
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+    if (appearance.snap) {
+      const point = toScreen(appearance.snap);
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 7, 0, Math.PI * 2);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    const ruler = [0.1, 0.25, 0.5, 1, 2, 5, 10].find(value => value * camera.scale >= 43) ?? 20;
+    const left = size.width - ruler * camera.scale - 18;
+    const y = size.height - 18;
+    if (left > 12) {
+      segment({ x: left, y }, { x: size.width - 18, y }, muted, 2);
+      label(formatMetres(ruler), (left + size.width - 18) / 2, y - 14, muted);
+    }
+  }
+
+  const render = next => {
+    if (next) appearance = next;
+    if (!pendingPaint) pendingPaint = requestAnimationFrame(paint);
+  };
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    size = { width: rect.width, height: rect.height };
+    render();
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+  resize();
+
+  return {
+    toWorld,
+    toScreen,
+    render,
+    screenPoint: event => {
+      const rect = canvas.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    },
+    get scale() { return camera.scale; },
+    pan(dx, dy) {
+      camera.x -= dx / camera.scale;
+      camera.y -= dy / camera.scale;
+      render();
+    },
+    zoom(factor, point = { x: size.width / 2, y: size.height / 2 }) {
+      const anchor = toWorld(point);
+      camera.scale = Math.max(9, Math.min(900, camera.scale * factor));
+      const moved = toWorld(point);
+      camera.x += anchor.x - moved.x;
+      camera.y += anchor.y - moved.y;
+      render();
+    },
+    fit(project) {
+      const bounds = projectBounds(project);
+      if (!bounds) {
+        camera = { x: 0, y: 0, scale: 90 };
+      } else {
+        const width = Math.max(0.5, bounds.right - bounds.left);
+        const height = Math.max(0.5, bounds.bottom - bounds.top);
+        camera = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2,
+          scale: Math.max(9, Math.min(240, (size.width - 110) / width, (size.height - 110) / height)) };
+      }
+      render();
+    }
+  };
+}
+
+export function projectSvg(project) {
+  const bounds = projectBounds(project);
+  if (!bounds) throw new Error('Disegna almeno un elemento prima di esportare.');
+  const stroke = 'stroke-width="0.025" fill="none"';
+  const margin = 0.4;
+  const n = value => Number(value.toFixed(5));
+  const segment = (a, b, color, extra = '') =>
+    `<line x1="${n(a.x)}" y1="${n(a.y)}" x2="${n(b.x)}" y2="${n(b.y)}" stroke="${color}" ${stroke} ${extra}/>`;
+  const walls = [];
+  for (const wall of project.walls) {
+    const { a, b } = getWallPoints(project, wall);
+    walls.push(segment(a, b, '#1b2936', wall.measured ? '' : 'stroke-dasharray=".1 .06"'));
+    walls.push(`<text x="${n((a.x + b.x) / 2)}" y="${n((a.y + b.y) / 2 - .075)}" text-anchor="middle" font-size=".14">${formatMetres(wallLength(project, wall))}</text>`);
+  }
+  for (const opening of project.openings) {
+    const [a, b] = openingPoints(project, opening);
+    walls.push(segment(a, b, '#ffffff').replace('0.025', '0.075'));
+    walls.push(segment(a, b, '#1563a9', opening.kind === 'door' ? 'stroke-dasharray=".1 .06"' : ''));
+  }
+  for (const obstacle of project.obstacles) {
+    if (obstacle.kind === 'line') walls.push(segment(obstacle, lineEnd(obstacle), '#1563a9'));
+    else if (obstacle.kind === 'circle') walls.push(`<circle cx="${n(obstacle.x)}" cy="${n(obstacle.y)}" r="${n(obstacle.diameter / 2)}" stroke="#1563a9" ${stroke}/>`);
+    else walls.push(`<rect x="${n(obstacle.x - obstacle.width / 2)}" y="${n(obstacle.y - obstacle.depth / 2)}" width="${n(obstacle.width)}" height="${n(obstacle.depth)}" stroke="#1563a9" ${stroke}/>`);
+  }
+  const width = bounds.right - bounds.left + margin * 2;
+  const height = bounds.bottom - bounds.top + margin * 2;
+  const left = n(bounds.left - margin);
+  const top = n(bounds.top - margin);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width * 1000)}mm" height="${n(height * 1000)}mm" viewBox="${left} ${top} ${n(width)} ${n(height)}"><rect x="${left}" y="${top}" width="${n(width)}" height="${n(height)}" fill="#ffffff"/><g font-family="system-ui, sans-serif">${walls.join('')}</g></svg>`;
+}
