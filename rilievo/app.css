@@ -303,7 +303,10 @@ input[type="text"] {
 #selection-label { font-size: .87rem; }
 #selection-detail:empty { display: none; }
 .dimension-list { display: grid; gap: .3rem; }
-#door-swing { margin-block-start: .4rem; inline-size: 100%; }
+#door-swing { margin-inline-start: auto; padding-inline: .35rem; font-size: .75rem; }
+#door-swing:not([hidden]) ~ #delete-selection { flex-shrink: 0; }
+.selection-panel:has(#door-swing:not([hidden])) .dimension-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.selection-panel:has(#door-swing:not([hidden])) .dimension-list button { padding-inline: .35rem; }
 .door-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
 .door-options button { display: grid; justify-items: center; gap: .25rem; }
 .door-options svg { inline-size: 55px; block-size: 55px; }
