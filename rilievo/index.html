@@ -24,6 +24,7 @@
         <label class="sr-only" for="room-name">Nome della stanza</label>
         <input id="room-name" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Nome della stanza" value="Stanza 1">
         <button id="project-open" class="button" type="button" aria-haspopup="dialog">Progetto</button>
+        <button id="theme-toggle" class="button" type="button" aria-label="Tema scuro" aria-pressed="true" title="Passa al tema chiaro">Scuro</button>
       </div>
       <section class="bluetooth" aria-label="Metro laser">
         <div class="ble-readout">
@@ -207,7 +208,6 @@
       <button id="import-project" class="button" type="button">Apri progetto da File</button>
       <button id="export-svg" class="button" type="button">Esporta pianta</button>
       <button id="export-cad" class="button" type="button">ZIP · PDF e DWG</button>
-      <button id="theme-toggle" class="button" type="button" aria-pressed="false">Tema scuro</button>
       <button id="clear-project" class="button danger" type="button">Nuova stanza</button>
       <input id="import-file" type="file" accept=".json,application/json" hidden>
     </div>

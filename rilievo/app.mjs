@@ -210,7 +210,11 @@ function render() {
   $('toggle-ortho').setAttribute('aria-pressed', String(settings.ortho));
   $('toggle-grid').setAttribute('aria-pressed', String(settings.grid));
   $('toggle-dimensions').setAttribute('aria-pressed', String(settings.dimensions));
-  $('theme-toggle')?.setAttribute('aria-pressed', String(settings.theme === 'dark'));
+  const darkTheme = settings.theme === 'dark';
+  const themeToggle = $('theme-toggle');
+  themeToggle.setAttribute('aria-pressed', String(darkTheme));
+  themeToggle.textContent = darkTheme ? 'Scuro' : 'Chiaro';
+  themeToggle.title = darkTheme ? 'Passa al tema chiaro' : 'Passa al tema scuro';
   document.documentElement.dataset.theme = settings.theme;
   refreshPlan();
 }
@@ -741,7 +745,7 @@ function setPreference(key, value) {
 $('toggle-ortho').addEventListener('click', () => setPreference('ortho', !settings.ortho));
 $('toggle-grid').addEventListener('click', () => setPreference('grid', !settings.grid));
 $('toggle-dimensions').addEventListener('click', () => setPreference('dimensions', !settings.dimensions));
-$('theme-toggle')?.addEventListener('click', () => setPreference('theme', settings.theme === 'dark' ? 'light' : 'dark'));
+$('theme-toggle').addEventListener('click', () => setPreference('theme', settings.theme === 'dark' ? 'light' : 'dark'));
 $('room-name').value = projectName;
 $('room-name').addEventListener('change', () => {
   projectName = $('room-name').value.trim().slice(0, 100) || 'Nuovo rilievo';

@@ -223,6 +223,11 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   await tick();
   assert.match(exportedFile.name, /\.rilievo\.json$/);
   const beforeImport = JSON.parse(await exportedFile.text());
+  element('theme-toggle').click();
+  assert.equal(document.documentElement.dataset.theme, 'light');
+  assert.equal(JSON.parse(saved).settings.theme, 'light');
+  element('theme-toggle').click();
+  assert.equal(document.documentElement.dataset.theme, 'dark');
   element('import-file').files = [exportedFile];
   element('import-file').dispatchEvent(new Event('change'));
   await tick();
