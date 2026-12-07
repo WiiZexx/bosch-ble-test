@@ -51,12 +51,13 @@
 <body>
   <main>
     <h1>Bosch BLE Test</h1>
-    <p>Accendi il PLR 50 C, attiva il Bluetooth e scollegalo da nRF Connect o dall’app Bosch. Dopo la connessione, fai una misurazione sul metro.</p>
+    <p>Accendi il PLR 50 C, attiva il Bluetooth e scollegalo da nRF Connect o dall’app Bosch. Poi connettilo, premi <strong>Attiva invio misure</strong> e fai una misurazione sul metro.</p>
     <section aria-labelledby="connection-title">
       <h2 id="connection-title">Connessione</h2>
       <p id="status" role="status">Pronto per la ricerca Bluetooth.</p>
       <div class="actions">
         <button id="connect" type="button">Connetti Bosch</button>
+        <button id="enable-sync" type="button" disabled>Attiva invio misure</button>
         <button id="disconnect" type="button" disabled>Disconnetti</button>
       </div>
     </section>
@@ -78,7 +79,10 @@
 
     const serviceUuid = '00005301-0000-0041-5253-534f46540000';
     const characteristicUuid = '00004301-0000-0041-5253-534f46540000';
+    // AutoSyncEnable for the PLR 50 C: https://github.com/PointerEvent/bosch-plr-demo/blob/main/app/index.html#L147-L152
+    const autoSyncEnable = new Uint8Array([0xc0, 0x55, 0x02, 0x01, 0x00, 0x1a]);
     const connect = document.getElementById('connect');
+    const enableSync = document.getElementById('enable-sync');
     const disconnect = document.getElementById('disconnect');
     const status = document.getElementById('status');
     const log = document.getElementById('log');
@@ -114,6 +118,7 @@
       if (session.device.gatt.connected) session.device.gatt.disconnect();
       activeSession = null;
       connect.disabled = false;
+      enableSync.disabled = true;
       disconnect.disabled = true;
       status.textContent = message;
       record(message);
@@ -156,8 +161,9 @@
         characteristic.addEventListener('characteristicvaluechanged', handlePacket);
         await characteristic.startNotifications();
         if (activeSession !== session) return;
-        status.textContent = 'In ascolto. Fai una nuova misurazione sul Bosch.';
+        status.textContent = 'Connesso. Premi Attiva invio misure.';
         record('Ricezione Bluetooth attivata.');
+        enableSync.disabled = false;
         disconnect.disabled = false;
       } catch (error) {
         const message = step + ' · ' + (error.message || error.name || String(error));
@@ -168,6 +174,32 @@
           status.textContent = message;
           record(message);
         }
+      }
+    });
+
+    enableSync.addEventListener('click', async () => {
+      const session = activeSession;
+      if (!session) return;
+      const characteristic = session.characteristic;
+      enableSync.disabled = true;
+      status.textContent = 'Attivazione dell’invio automatico…';
+
+      try {
+        if (typeof characteristic.writeValueWithResponse === 'function') {
+          await characteristic.writeValueWithResponse(autoSyncEnable);
+        } else {
+          await characteristic.writeValue(autoSyncEnable);
+        }
+        if (activeSession !== session) return;
+        status.textContent = 'Richiesta di invio automatico trasmessa. Fai una nuova misurazione sul Bosch.';
+        record('AutoSyncEnable trasmesso.');
+        enableSync.disabled = false;
+      } catch (error) {
+        if (activeSession !== session) return;
+        const message = 'Invio automatico · ' + (error.message || error.name || String(error));
+        status.textContent = message;
+        record(message);
+        enableSync.disabled = false;
       }
     });
 
