@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bosch BLE Test</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 100%/1.55 system-ui, sans-serif;
+      background: #10191c;
+      color: #eaf3f3;
+    }
+    main { max-width: 46rem; margin: auto; padding: 2rem 1rem; }
+    h1 { margin: 0; font-size: clamp(2rem, 7vw, 3.25rem); }
+    h2 { margin: 0; font-size: 1.15rem; }
+    p { margin: .55rem 0 1rem; color: #c1d1d2; }
+    section {
+      margin-top: 1.25rem;
+      border: 1px solid #3b5055;
+      border-radius: .75rem;
+      padding: 1rem;
+      background: #162429;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+    button {
+      min-height: 48px;
+      padding: .5rem .85rem;
+      border: 1px solid #718a91;
+      border-radius: .5rem;
+      font: inherit;
+      color: inherit;
+      background: transparent;
+    }
+    #connect { background: #a7efcd; color: #10251c; font-weight: 700; }
+    button:disabled { opacity: .48; }
+    button:focus-visible { outline: 2px solid #a7efcd; outline-offset: 3px; }
+    #log {
+      max-height: 48vh;
+      overflow: auto;
+      margin: .75rem 0 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: .9rem/1.6 ui-monospace, monospace;
+    }
+    code { overflow-wrap: anywhere; }
+    details { margin-top: 1.25rem; }
+    summary { cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Bosch BLE Test</h1>
+    <p>Accendi il PLR 50 C, attiva il Bluetooth e scollegalo da nRF Connect o dall’app Bosch. Dopo la connessione, fai una misurazione sul metro.</p>
+    <section aria-labelledby="connection-title">
+      <h2 id="connection-title">Connessione</h2>
+      <p id="status" role="status">Pronto per la ricerca Bluetooth.</p>
+      <div class="actions">
+        <button id="connect" type="button">Connetti Bosch</button>
+        <button id="disconnect" type="button" disabled>Disconnetti</button>
+      </div>
+    </section>
+    <section aria-labelledby="packets-title">
+      <h2 id="packets-title">Registro Bluetooth</h2>
+      <p>I pacchetti vengono mostrati in esadecimale e restano nella pagina. Il contatore include tutti i pacchetti della sessione.</p>
+      <p>Pacchetti ricevuti <strong id="count">0</strong></p>
+      <pre id="log" tabindex="0" aria-label="Registro Bluetooth">Registro vuoto.</pre>
+    </section>
+    <details>
+      <summary>UUID Bosch</summary>
+      <p>Servizio <code>00005301-0000-0041-5253-534f46540000</code></p>
+      <p>Caratteristica <code>00004301-0000-0041-5253-534f46540000</code></p>
+    </details>
+    <noscript>Attiva JavaScript per usare la diagnostica Bluetooth.</noscript>
+  </main>
+  <script>
+    'use strict';
+
+    const serviceUuid = '00005301-0000-0041-5253-534f46540000';
+    const characteristicUuid = '00004301-0000-0041-5253-534f46540000';
+    const connect = document.getElementById('connect');
+    const disconnect = document.getElementById('disconnect');
+    const status = document.getElementById('status');
+    const log = document.getElementById('log');
+    const count = document.getElementById('count');
+    const entries = [];
+    let activeSession = null;
+    let packetCount = 0;
+
+    function record(message) {
+      const time = new Date().toLocaleTimeString('it-IT');
+      entries.push(time + '  ' + message);
+      if (entries.length > 200) entries.shift();
+      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+      log.textContent = entries.join('\n');
+      if (follow) log.scrollTop = log.scrollHeight;
+    }
+
+    function handlePacket(event) {
+      const value = event.target.value;
+      if (!value) return;
+      const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join(' ');
+      packetCount += 1;
+      count.textContent = String(packetCount);
+      record('Pacchetto ' + packetCount + ' · ' + bytes.length + ' byte · ' + hex.toUpperCase());
+    }
+
+    function closeSession(session, message) {
+      session.device.removeEventListener('gattserverdisconnected', session.onDisconnect);
+      if (session.characteristic) {
+        session.characteristic.removeEventListener('characteristicvaluechanged', handlePacket);
+      }
+      if (session.device.gatt.connected) session.device.gatt.disconnect();
+      activeSession = null;
+      connect.disabled = false;
+      disconnect.disabled = true;
+      status.textContent = message;
+      record(message);
+    }
+
+    connect.addEventListener('click', async () => {
+      let session;
+      let step = 'Ricerca Bluetooth';
+      connect.disabled = true;
+      status.textContent = 'Scegli il Bosch dall’elenco dei dispositivi.';
+
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [serviceUuid]
+        });
+        session = {
+          device,
+          characteristic: null,
+          onDisconnect: () => closeSession(session, 'Il dispositivo si è disconnesso.')
+        };
+        activeSession = session;
+        device.addEventListener('gattserverdisconnected', session.onDisconnect);
+
+        step = 'Connessione GATT';
+        status.textContent = 'Connessione a ' + (device.name || 'dispositivo BLE') + '…';
+        const server = await device.gatt.connect();
+        if (activeSession !== session) return;
+        record('Connesso a ' + (device.name || 'dispositivo BLE'));
+
+        step = 'Ricerca del servizio Bosch';
+        const service = await server.getPrimaryService(serviceUuid);
+        if (activeSession !== session) return;
+        step = 'Ricerca della caratteristica Bosch';
+        const characteristic = await service.getCharacteristic(characteristicUuid);
+        if (activeSession !== session) return;
+
+        step = 'Attivazione delle indicazioni';
+        session.characteristic = characteristic;
+        characteristic.addEventListener('characteristicvaluechanged', handlePacket);
+        await characteristic.startNotifications();
+        if (activeSession !== session) return;
+        status.textContent = 'In ascolto. Fai una nuova misurazione sul Bosch.';
+        record('Ricezione Bluetooth attivata.');
+        disconnect.disabled = false;
+      } catch (error) {
+        const message = step + ' · ' + (error.message || error.name || String(error));
+        if (session) {
+          if (activeSession === session) closeSession(session, message);
+        } else {
+          connect.disabled = false;
+          status.textContent = message;
+          record(message);
+        }
+      }
+    });
+
+    disconnect.addEventListener('click', () => {
+      if (activeSession) closeSession(activeSession, 'Disconnesso.');
+    });
+
+    if (!window.isSecureContext || !navigator.bluetooth) {
+      connect.disabled = true;
+      status.textContent = 'Apri l’indirizzo HTTPS di questa pagina direttamente in Bluefy.';
+    }
+  </script>
+</body>
+</html>
