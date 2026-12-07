@@ -27,7 +27,7 @@ const tools = {
   square: 'Trascina da un angolo per definire il lato.',
   circle: 'Trascina dal centro fino al bordo.',
   'obstacle-line': 'Traccia la linea dell’ingombro con Apple Pencil.',
-  door: 'Tocca un muro quotato per inserire una porta.',
+  door: 'Tocca un muro per inserire una porta. Puoi quotarla in seguito.',
   window: 'Tocca un muro quotato per inserire una finestra.'
 };
 const obstacleKinds = { rect: 'Rettangolo', square: 'Quadrato', circle: 'Cerchio', line: 'Ingombro lineare' };
@@ -138,7 +138,7 @@ function dimensionsOf(target, item) {
       values('width', 'Larghezza'), values('height', item.kind === 'door' ? 'Altezza porta' : 'Altezza'),
       { field: 'before', label: 'Spalletta iniziale', value: segments.before, measured: Boolean(item.measured?.before) },
       { field: 'after', label: 'Spalletta finale', value: segments.after, measured: Boolean(item.measured?.after) },
-      { field: 'wall', label: 'Muro totale', value: segments.wall, measured: true },
+      { field: 'wall', label: 'Muro totale', value: segments.wall, measured: project.walls.find(wall => wall.id === item.wallId)?.measured },
       values('offset', 'Posizione al centro')
     ];
     if (item.kind === 'window') fields.push(values('sill', 'Davanzale da terra'));
@@ -481,7 +481,7 @@ canvas.addEventListener('pointerdown', event => {
   const create = event.pointerType === 'pen' || (event.pointerType === 'touch' && !lineTool);
   const selecting = tool === 'select' || !create;
   const mode = event.button === 1 || tool === 'pan' ? 'pan' :
-    selecting || view.dimensionAt(point) ? 'select' : ['door', 'window'].includes(tool) ? 'place' : 'draw';
+    selecting ? 'select' : ['door', 'window'].includes(tool) ? 'place' : view.dimensionAt(point) ? 'select' : 'draw';
   gesture = { id: event.pointerId, mode, origin: point, previous: point,
     edit: mode === 'select' ? editTarget(point) : null };
   if (event.button === 0 && tool !== 'pan' && !(vertexMode && gesture.edit)) {
@@ -600,7 +600,7 @@ function selectOnPlan(point) {
 function placeOpening(point) {
   const world = view.toWorld(point);
   const wall = hitWall(project, world, tolerance());
-  if (!wall) throw new Error('Tocca un punto su un muro già quotato.');
+  if (!wall) throw new Error('Tocca un punto su un muro.');
   const opening = commit(next => addOpening(next, tool, wall.id, world), openingKinds[tool] + ' inserita. Seleziona una quota nel pannello.');
   selection = { kind: 'opening', id: opening.id };
   chooseTool('select');

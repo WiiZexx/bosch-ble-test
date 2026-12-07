@@ -115,9 +115,14 @@ test('incompatible closed-loop measurements preserve the saved room', () => {
 
 test('door and window presets stay on their measured wall and can be quoted independently', () => {
   const { project, walls } = rectangle();
-  assert.throws(() => addOpening(project, 'door', walls[0].id, { x: 1, y: 0 }), /Quota la parete/);
-  measureWall(project, walls[0].id, 4);
   const door = addOpening(project, 'door', walls[0].id, { x: 1, y: 0.2 });
+  const restored = validateProject(JSON.parse(JSON.stringify(project)));
+  assert.equal(restored.walls[0].measured, false);
+  assert.equal(restored.openings[0].id, door.id);
+  measureWall(restored, walls[0].id, 4.5);
+  assertLength(openingSegments(restored, door.id).wall, 4.5);
+  assertLength(restored.openings[0].offset, door.offset);
+  measureWall(project, walls[0].id, 4);
   const window = addOpening(project, 'window', walls[0].id, { x: 3, y: 0.2 });
   assert.equal(projectToWall(project, walls[0], { x: 1, y: 0.2 }).offset, 1);
   assert.equal(door.offset, 1);

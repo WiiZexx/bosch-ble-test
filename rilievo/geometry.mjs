@@ -616,7 +616,7 @@ export function addOpening(project, kind, wallId, point) {
   assertPoint(point);
   if (!Object.hasOwn(openingPresets, kind)) throw new Error('Tipo di apertura sconosciuto.');
   const wall = findEntity(project.walls, wallId, 'Parete');
-  if (!wall.measured) throw new Error('Quota la parete prima di inserire un’apertura.');
+  if (kind === 'window' && !wall.measured) throw new Error('Quota la parete prima di inserire una finestra.');
   const length = wallLength(project, wall);
   const preset = openingPresets[kind];
   const opening = { id: makeId('opening'), kind, wallId, ...preset, width: Math.min(preset.width, length), measured: {} };
@@ -877,7 +877,7 @@ export function validateProject(raw) {
   for (const item of raw.openings) {
     const id = assignId(item);
     const wall = wallsById.get(item.wallId);
-    if (!wall?.measured || !Object.hasOwn(openingPresets, item.kind)) throw new Error('Il file contiene un’apertura senza una parete quotata.');
+    if (!wall || !Object.hasOwn(openingPresets, item.kind)) throw new Error('Il file contiene un’apertura senza una parete valida.');
     const opening = {
       id, kind: item.kind, wallId: item.wallId,
       measured: validatedFlags(item.measured, [...openingFields, 'before', 'after'])
