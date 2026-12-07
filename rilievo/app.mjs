@@ -20,15 +20,15 @@ const doorDialog = $('door-dialog');
 const doorOptions = [...doorDialog.querySelectorAll('[data-hinge]')];
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
-  select: 'Tocca una quota per modificarla. Trascina un’apertura o un punto d’angolo per spostarlo.',
+  select: 'Tocca una quota per modificarla. Trascina un ingombro, un’apertura o un angolo per spostarlo.',
   pan: 'Trascina per spostare la pianta. Usa due dita per lo zoom.',
   wall: 'Traccia con Apple Pencil. Con il dito puoi selezionare e spostare la vista.',
   rectangle: 'Trascina da un angolo a quello opposto.',
   square: 'Trascina da un angolo per definire il lato.',
   circle: 'Trascina dal centro fino al bordo.',
-  'obstacle-line': 'Traccia la linea dell’ingombro.',
-  door: 'Tocca con Apple Pencil un muro quotato per inserire una porta.',
-  window: 'Tocca con Apple Pencil un muro quotato per inserire una finestra.'
+  'obstacle-line': 'Traccia la linea dell’ingombro con Apple Pencil.',
+  door: 'Tocca un muro quotato per inserire una porta.',
+  window: 'Tocca un muro quotato per inserire una finestra.'
 };
 const obstacleKinds = { rect: 'Rettangolo', square: 'Quadrato', circle: 'Cerchio', line: 'Ingombro lineare' };
 const openingKinds = { door: 'Porta', window: 'Finestra' };
@@ -414,7 +414,7 @@ function moveEditedItem(next, edit, screen) {
   const world = view.toWorld(screen);
   const point = { x: world.x + edit.offset.x, y: world.y + edit.offset.y };
   if (edit.kind === 'opening') return moveOpening(next, edit.id, point);
-  if (edit.kind === 'obstacle') return moveObstacle(next, edit.id, point);
+  if (edit.kind === 'obstacle') return moveObstacle(next, edit.id, point, Math.min(0.25, 16 / view.scale));
   return moveCorner(next, edit.id, point, tolerance(), { orthogonal: settings.ortho });
 }
 
@@ -449,10 +449,11 @@ canvas.addEventListener('pointerdown', event => {
     return;
   }
   if (gesture && gesture.mode === 'pinch' && event.pointerType !== 'pen') return;
-  const create = event.pointerType === 'pen' && event.button === 0;
+  const lineTool = tool === 'wall' || tool === 'obstacle-line';
+  const create = event.pointerType === 'pen' || (event.pointerType === 'touch' && !lineTool);
   const selecting = tool === 'select' || !create;
   const mode = event.button === 1 || tool === 'pan' ? 'pan' :
-    selecting ? 'select' : ['door', 'window'].includes(tool) ? 'place' : 'draw';
+    selecting || view.dimensionAt(point) ? 'select' : ['door', 'window'].includes(tool) ? 'place' : 'draw';
   gesture = { id: event.pointerId, mode, origin: point, previous: point,
     edit: mode === 'select' ? editTarget(point) : null };
   if (mode === 'draw') {
@@ -496,7 +497,7 @@ canvas.addEventListener('pointermove', event => {
       try {
         const next = JSON.parse(JSON.stringify(project));
         const moved = moveEditedItem(next, gesture.edit, point);
-        if (gesture.edit.kind === 'corner') gesture.feedback.point = moved;
+        if (gesture.edit.kind === 'corner' || gesture.edit.kind === 'obstacle') gesture.feedback.point = moved;
         if (gesture.edit.kind === 'opening') {
           const segments = openingSegments(next, moved.id);
           const { a, b } = getWallPoints(next, moved.wallId);
@@ -612,9 +613,12 @@ canvas.addEventListener('wheel', event => {
   event.preventDefault();
   view.zoom(Math.exp(-event.deltaY * 0.0015), view.screenPoint(event));
 }, { passive: false });
-for (const type of ['touchmove', 'gesturestart', 'gesturechange', 'gestureend']) {
+for (const type of ['touchmove', 'gesturestart', 'gesturechange', 'gestureend', 'dblclick']) {
   document.addEventListener(type, event => { if (event.cancelable) event.preventDefault(); }, { passive: false });
 }
+document.addEventListener('wheel', event => {
+  if (event.ctrlKey || event.metaKey) event.preventDefault();
+}, { passive: false });
 window.addEventListener('scroll', () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });
 
 function restoreHistory(from, to) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle,
-  measureOpening, measureWall, moveCorner, moveOpening, openingSegments, projectToWall,
+  measureOpening, measureWall, moveCorner, moveObstacle, moveOpening, openingSegments, projectToWall,
   measureObstacleClearance, obstacleWallClearances, doorSwingGeometry, setDoorSwing,
   removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
@@ -63,6 +63,12 @@ test('wall clearances use the obstacle face and reposition it without resizing i
   assert.throws(() => measureObstacleClearance(project, bench.id, walls[0].id, 5), /oltre una parete/);
   measureObstacleClearance(project, bench.id, walls[0].id, 0);
   assertLength(bench.y, 0.2);
+  moveObstacle(project, bench.id, { x: 0.54, y: 0.17 }, 0.1);
+  assertLength(bench.x, 0.5);
+  assertLength(bench.y, 0.2);
+  moveObstacle(project, bench.id, { x: 1.5, y: 1 }, 0.1);
+  assertLength(bench.x, 1.5);
+  assertLength(bench.y, 1);
 });
 
 test('CAD tracking preserves the stroke axis, aligns another coordinate and prioritizes connected endpoints', () => {

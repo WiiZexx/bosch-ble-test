@@ -74,7 +74,7 @@ body {
 }
 
 button, input { font: inherit; }
-button { cursor: pointer; touch-action: manipulation; }
+button { cursor: pointer; touch-action: none; }
 button:disabled { cursor: default; opacity: .46; }
 
 button:focus-visible, input:focus-visible, canvas:focus-visible {
@@ -167,7 +167,7 @@ input[type="text"] {
   background: var(--alternate);
   color: var(--ink);
   font-size: 16px;
-  touch-action: manipulation;
+  touch-action: none;
   -webkit-user-select: text;
   user-select: text;
 }

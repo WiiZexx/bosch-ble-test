@@ -2,7 +2,9 @@ import { doorSwingGeometry, getWallPoints, obstacleWallClearances, openingSegmen
 
 const metres = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 5 });
 export const formatMetres = value => metres.format(value) + ' m';
-const dimensionText = row => (row.prefix ? row.prefix + ' ' : '') + formatMetres(row.value);
+const drawingMetres = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+const dimensionText = row => (row.prefix ? row.prefix + ' ' : '') + drawingMetres.format(row.value) + ' m';
+const dimensionFont = '600 13px system-ui, sans-serif';
 
 function lineEnd(obstacle) {
   return {
@@ -199,15 +201,32 @@ export function createPlanView(canvas, projectForView) {
   }
   function dimensionLayout(project) {
     const activeId = appearance.selection?.kind === 'obstacle' ? appearance.selection.id : null;
+    const occupied = [];
+    ctx.font = dimensionFont;
     return technicalDimensions(project, activeId, false).map(dimension => {
       const a = toScreen(dimension.a);
       const b = toScreen(dimension.b);
       const offset = dimensionSpacing(dimension.rank) + (dimension.clearance ?? 0) * camera.scale;
-      const shift = point => ({ x: point.x + dimension.normal.x * offset, y: point.y + dimension.normal.y * offset });
-      const start = shift(a);
-      const end = shift(b);
-      return { ...dimension, actualStart: a, actualEnd: b, start, end,
-        labelPoint: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 } };
+      const { normal, target } = dimension;
+      const span = Math.hypot(b.x - a.x, b.y - a.y);
+      const showLabel = target.kind === 'obstacle' || span > 36 || appearance.selection?.id === target.id;
+      const halfWidth = ctx.measureText(dimensionText(dimension)).width / 2 + 6;
+      const shift = (point, distance) => ({ x: point.x + normal.x * distance, y: point.y + normal.y * distance });
+      let row;
+      for (let lane = 0; lane < 9; lane++) {
+        const distance = offset + lane * 24;
+        const start = shift(a, distance);
+        const end = shift(b, distance);
+        const labelPoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+        row ??= { ...dimension, actualStart: a, actualEnd: b, start, end, labelPoint, halfWidth, showLabel: false };
+        if (!showLabel) break;
+        const { x, y } = labelPoint;
+        if (x - halfWidth < 0 || x + halfWidth > size.width || y < 10 || y > size.height - 10) continue;
+        if (occupied.some(box => Math.abs(x - box.x) < halfWidth + box.halfWidth + 4 && Math.abs(y - box.y) < 24)) continue;
+        occupied.push({ x, y, halfWidth });
+        return { ...row, start, end, labelPoint, showLabel: true };
+      }
+      return row;
     });
   }
   function paint() {
@@ -246,7 +265,7 @@ export function createPlanView(canvas, projectForView) {
     }
 
     function label(text, x, y, color) {
-      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.font = dimensionFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const width = ctx.measureText(text).width + 12;
@@ -327,6 +346,7 @@ export function createPlanView(canvas, projectForView) {
     }
 
     const drawnDimensions = new Set();
+    const labels = [];
     for (const dimension of appearance.dimensions === false ? [] : dimensionLayout(project)) {
       const { actualStart, actualEnd, start, end, labelPoint, normal, target } = dimension;
       const key = [start.x, start.y, end.x, end.y].map(Math.round).join(',');
@@ -340,10 +360,9 @@ export function createPlanView(canvas, projectForView) {
         segment({ x: point.x - 4 * (normal.x + normal.y), y: point.y - 4 * (normal.y - normal.x) },
           { x: point.x + 4 * (normal.x + normal.y), y: point.y + 4 * (normal.y - normal.x) }, color, 1.3);
       }
-      if (target.kind === 'obstacle' || Math.hypot(end.x - start.x, end.y - start.y) > 36 || appearance.selection?.id === target.id) {
-        label(dimensionText(dimension), labelPoint.x, labelPoint.y, color);
-      }
+      if (dimension.showLabel) labels.push({ text: dimensionText(dimension), labelPoint, color });
     }
+    for (const { text, labelPoint, color } of labels) label(text, labelPoint.x, labelPoint.y, color);
     if (appearance.corners) {
       for (const vertex of project.vertices) {
         const point = toScreen(vertex);
@@ -443,9 +462,9 @@ export function createPlanView(canvas, projectForView) {
       for (const row of dimensionLayout(projectForView())) {
         const span = Math.hypot(row.end.x - row.start.x, row.end.y - row.start.y);
         const centerDistance = Math.hypot(point.x - row.labelPoint.x, point.y - row.labelPoint.y);
-        const labelWidth = dimensionText(row).length * 3.8;
-        const onLabel = Math.abs(point.x - row.labelPoint.x) <= labelWidth && Math.abs(point.y - row.labelPoint.y) <= 11;
-        const gap = onLabel ? 0 : span > 8 ? Math.min(centerDistance, segmentDistance(point, row.start, row.end)) : centerDistance;
+        const onLabel = row.showLabel && Math.abs(point.x - row.labelPoint.x) <= row.halfWidth && Math.abs(point.y - row.labelPoint.y) <= 10;
+        if (onLabel) return row.target;
+        const gap = span > 8 ? Math.min(centerDistance, segmentDistance(point, row.start, row.end)) : centerDistance;
         if (gap < closest) {
           closest = gap;
           candidate = row.target;

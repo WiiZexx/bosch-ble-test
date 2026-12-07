@@ -465,10 +465,19 @@ export function measureObstacle(project, id, field, value) {
   return obstacle;
 }
 
-export function moveObstacle(project, id, point) {
+export function moveObstacle(project, id, point, snapTolerance = 0) {
   assertPoint(point);
   const item = findEntity(project.obstacles, id, 'Ingombro');
   const next = { ...item, x: point.x, y: point.y };
+  if (snapTolerance > 0) {
+    const nearby = obstacleWallClearances(project, { ...next, wallClearances: [] })
+      .filter(contact => Math.abs(contact.gap) <= snapTolerance);
+    for (const contact of nearby) {
+      if (nearby[0] !== contact && Math.abs(nearby[0].normal.x * contact.normal.x + nearby[0].normal.y * contact.normal.y) > EPSILON) continue;
+      next.x -= contact.normal.x * contact.gap;
+      next.y -= contact.normal.y * contact.gap;
+    }
+  }
   if (item.wallClearances) {
     item.wallClearances = item.wallClearances.filter(entry => {
       const wall = project.walls.find(candidate => candidate.id === entry.wallId);
@@ -476,8 +485,8 @@ export function moveObstacle(project, id, point) {
       return gap?.measured ?? false;
     });
   }
-  item.x = point.x;
-  item.y = point.y;
+  item.x = next.x;
+  item.y = next.y;
   return item;
 }
 
