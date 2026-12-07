@@ -473,6 +473,22 @@ export function obstacleHandles(item) {
     ({ x: x + dx * item.width / 2, y: y + dy * item.depth / 2 }));
 }
 
+export function snapStrokeToObstacle(project, point, tolerance, anchor) {
+  let best = tolerance;
+  let snapped = null;
+  for (const obstacle of project.obstacles) {
+    if (obstacle.kind !== 'rect' && obstacle.kind !== 'square') continue;
+    for (const corner of obstacleHandles(obstacle)) {
+      if (anchor && distance(corner, anchor) < EPSILON) continue;
+      const gap = distance(corner, point);
+      if (gap > best) continue;
+      best = gap;
+      snapped = { ...corner, obstacleSnap: true };
+    }
+  }
+  return snapped;
+}
+
 export function moveObstacleHandle(project, id, index, point) {
   const item = findEntity(project.obstacles, id, 'Ingombro');
   assertPoint(point);

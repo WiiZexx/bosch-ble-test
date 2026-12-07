@@ -4,7 +4,7 @@ import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle,
   measureOpening, measureWall, moveCorner, moveObstacle, moveOpening, openingSegments, projectToWall,
   measureObstacleClearance, obstacleWallClearances, doorSwingGeometry, setDoorSwing,
-  removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
+  removeEntity, roomArea, setRoomHeight, snapPoint, snapStrokeToObstacle, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
 
 function rectangle() {
@@ -80,6 +80,17 @@ test('CAD tracking preserves the stroke axis, aligns another coordinate and prio
     { x: 3.94, y: 1.12 });
   const endpoint = trackDraftPoint(project, { x: 3.94, y: 2.98 }, 0.18, { anchor });
   assert.deepEqual(endpoint, { x: 4, y: 3, vertexId: project.vertices.find(point => point.x === 4 && point.y === 3).id });
+});
+
+test('stroke endpoints snap to exact rectangle and square corners', () => {
+  const project = createProject();
+  addObstacle(project, 'rect', { x: 1, y: 1 }, { x: 3, y: 2 });
+  addObstacle(project, 'square', { x: 4, y: 1 }, { x: 5, y: 2 });
+  const start = snapStrokeToObstacle(project, { x: 3.04, y: 1.03 }, 0.1);
+  assert.deepEqual(start, { x: 3, y: 1, obstacleSnap: true });
+  assert.deepEqual(snapStrokeToObstacle(project, { x: 3.96, y: 1.02 }, 0.1, start),
+    { x: 4, y: 1, obstacleSnap: true });
+  assert.equal(snapStrokeToObstacle(project, { x: 3.03, y: 1.02 }, 0.1, start), null);
 });
 
 test('angular alignment and shared endpoints form a closed room', () => {

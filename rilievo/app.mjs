@@ -2,7 +2,7 @@ import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
   moveCorner, moveObstacle, moveObstacleHandle, moveOpening, obstacleHandles, openingSegments, setDoorSwing,
   measureObstacleClearance, obstacleWallClearances,
-  removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
+  removeEntity, roomArea, setRoomHeight, snapPoint, snapStrokeToObstacle, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
 import { createBoschConnection } from './ble.mjs';
 import { createPlanView, formatMetres, hitPlan, hitWall, projectSvg } from './plan-view.mjs';
@@ -448,10 +448,12 @@ function moveEditedItem(next, edit, screen) {
 function pointForStroke(screen, start = null) {
   const point = view.toWorld(screen);
   if (tool !== 'wall' && tool !== 'obstacle-line') return point;
-  if (tool === 'wall') return trackDraftPoint(project, point, tolerance(), {
-    anchor: start || undefined, orthogonal: settings.ortho
-  });
-  return snapPoint({ vertices: [] }, point, tolerance(), { anchor: start || undefined, orthogonal: settings.ortho });
+  const radius = tolerance();
+  const options = { anchor: start || undefined, orthogonal: settings.ortho };
+  const target = tool === 'wall' ? trackDraftPoint(project, point, radius, options) :
+    snapPoint({ vertices: [] }, point, radius, options);
+  if (target.vertexId) return target;
+  return snapStrokeToObstacle(project, point, radius, start) ?? target;
 }
 
 canvas.addEventListener('pointerdown', event => {
@@ -501,7 +503,7 @@ canvas.addEventListener('pointerdown', event => {
   if (mode === 'draw') {
     const start = pointForStroke(point);
     draft = { tool, start, end: start };
-    marker = start.vertexId ? start : null;
+    marker = start.vertexId || start.obstacleSnap ? start : null;
     refreshPlan();
   }
 });
@@ -510,9 +512,9 @@ canvas.addEventListener('pointermove', event => {
   const point = view.screenPoint(event);
   const pointer = pointers.get(event.pointerId);
   if (!pointer) {
-    if (!gesture && tool === 'wall' && event.pointerType === 'pen') {
+    if (!gesture && ['wall', 'obstacle-line'].includes(tool) && event.pointerType === 'pen') {
       const target = pointForStroke(point);
-      marker = target.vertexId ? target : null;
+      marker = target.vertexId || target.obstacleSnap ? target : null;
       refreshPlan();
     }
     return;
@@ -560,7 +562,7 @@ canvas.addEventListener('pointermove', event => {
     }
     if (draft && gesture.mode === 'draw') {
       draft.end = pointForStroke(point, draft.start);
-      marker = draft.end.vertexId || draft.end.guides ? draft.end : null;
+      marker = draft.end.vertexId || draft.end.obstacleSnap || draft.end.guides ? draft.end : null;
       refreshPlan();
     }
     gesture.previous = point;
