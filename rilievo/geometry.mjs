@@ -184,6 +184,64 @@ function openingFits(opening, length, others) {
   );
 }
 
+function openingLimits(project, opening) {
+  const wall = wallLength(project, opening.wallId);
+  let beforeStart = 0;
+  let afterEnd = wall;
+  let previousId = null;
+  let nextId = null;
+  for (const other of project.openings) {
+    if (other.wallId !== opening.wallId || other.id === opening.id) continue;
+    const start = other.offset - other.width / 2;
+    const end = other.offset + other.width / 2;
+    if (other.offset < opening.offset && end >= beforeStart) {
+      beforeStart = end;
+      previousId = other.id;
+    } else if (other.offset > opening.offset && start <= afterEnd) {
+      afterEnd = start;
+      nextId = other.id;
+    }
+  }
+  return { wall, beforeStart, afterEnd, previousId, nextId };
+}
+
+export function openingSegments(project, id) {
+  const opening = findEntity(project.openings, id, 'Apertura');
+  const limits = openingLimits(project, opening);
+  const start = opening.offset - opening.width / 2;
+  const end = opening.offset + opening.width / 2;
+  return {
+    ...limits, start, end, width: opening.width,
+    before: Math.max(0, start - limits.beforeStart),
+    after: Math.max(0, limits.afterEnd - end)
+  };
+}
+
+function snapshotOpeningSegments(project, wallId) {
+  const snapshots = new Map();
+  for (const opening of project.openings) {
+    if (wallId && opening.wallId !== wallId) continue;
+    if (opening.measured.before || opening.measured.after) {
+      snapshots.set(opening.id, openingSegments(project, opening.id));
+    }
+  }
+  return snapshots;
+}
+
+function refreshOpeningSegments(project, snapshots) {
+  for (const opening of project.openings) {
+    const before = snapshots.get(opening.id);
+    if (!before) continue;
+    const after = openingSegments(project, opening.id);
+    if (Math.abs(before.before - after.before) > EPSILON || before.previousId !== after.previousId) {
+      delete opening.measured.before;
+    }
+    if (Math.abs(before.after - after.after) > EPSILON || before.nextId !== after.nextId) {
+      delete opening.measured.after;
+    }
+  }
+}
+
 export function measureWall(project, id, length, options = {}) {
   assertSize(length);
   const wall = findEntity(project.walls, id, 'Parete');
@@ -234,13 +292,102 @@ export function measureWall(project, id, length, options = {}) {
       if (project.openings.some(item => !openingFits(item, candidateLength(wallMap.get(item.wallId)), project.openings))) continue;
       if (closed && roomArea({ ...project, vertices }) === null) continue;
 
+      const openingSnapshots = snapshotOpeningSegments(project, id);
       project.vertices = vertices;
       wall.measured = true;
       wall.measurement = length;
+      refreshOpeningSegments(project, openingSnapshots);
       return wall;
     }
   }
   throw new Error('Questa quota non è compatibile con le pareti o le aperture già rilevate. Controlla la misura e la posizione delle aperture.');
+}
+
+function nearMeasuredLength(vertex, neighbor) {
+  return Math.abs(distance(vertex, neighbor.vertex) - neighbor.length) <= EPSILON * 10;
+}
+
+function alignCorner(project, point, cornerId, neighbors, tolerance) {
+  const target = { x: point.x, y: point.y };
+  let minimumX = Infinity;
+  let minimumY = Infinity;
+  for (const { vertex } of neighbors) {
+    const aligned = snapPoint(project, point, 0, {
+      anchor: vertex, excludeId: cornerId, orthogonal: true
+    });
+    const dx = Math.abs(aligned.x - point.x);
+    const dy = Math.abs(aligned.y - point.y);
+    if ((dx || Math.abs(vertex.x - point.x) <= tolerance) && Math.abs(vertex.x - point.x) < minimumX) {
+      target.x = vertex.x;
+      minimumX = Math.abs(vertex.x - point.x);
+    }
+    if ((dy || Math.abs(vertex.y - point.y) <= tolerance) && Math.abs(vertex.y - point.y) < minimumY) {
+      target.y = vertex.y;
+      minimumY = Math.abs(vertex.y - point.y);
+    }
+  }
+  return target;
+}
+
+export function moveCorner(project, vertexId, point, tolerance = 0, options = {}) {
+  assertPoint(point);
+  const original = findEntity(project.vertices, vertexId, 'Vertice');
+  const verticesById = new Map(project.vertices.map(vertex => [vertex.id, vertex]));
+  const neighbors = project.walls.filter(wall => wall.a === vertexId || wall.b === vertexId).map(wall => {
+    const vertex = verticesById.get(wall.a === vertexId ? wall.b : wall.a);
+    return { vertex, length: wall.measured ? wall.measurement ?? distance(original, vertex) : null };
+  });
+  const measured = neighbors.filter(neighbor => neighbor.length !== null);
+  let target = options.snap === false ? { x: point.x, y: point.y } :
+    snapPoint(project, point, tolerance, { excludeId: vertexId, orthogonal: false });
+  if (!target.vertexId || !measured.every(neighbor => nearMeasuredLength(target, neighbor))) {
+    target = options.orthogonal !== false && options.snap !== false ?
+      alignCorner(project, point, vertexId, neighbors, tolerance) : { x: point.x, y: point.y };
+  }
+  if (measured.length === 1 && !target.vertexId) {
+    const { vertex, length } = measured[0];
+    const radius = distance(vertex, target);
+    if (radius < MIN_SIZE) return original;
+    target = {
+      x: vertex.x + (target.x - vertex.x) * length / radius,
+      y: vertex.y + (target.y - vertex.y) * length / radius
+    };
+  }
+  if (measured.some(neighbor => !nearMeasuredLength(target, neighbor))) {
+    throw new Error('Il vertice è vincolato dalle pareti già quotate.');
+  }
+  assertPoint(target);
+
+  const mergedId = target.vertexId;
+  const vertex = mergedId ? verticesById.get(mergedId) : { id: vertexId, x: target.x, y: target.y };
+  const vertices = mergedId ? project.vertices.filter(item => item.id !== vertexId) :
+    project.vertices.map(item => item.id === vertexId ? vertex : item);
+  verticesById.set(vertex.id, vertex);
+  const connections = new Map();
+  const walls = [];
+  for (const wall of project.walls) {
+    const a = mergedId && wall.a === vertexId ? mergedId : wall.a;
+    const b = mergedId && wall.b === vertexId ? mergedId : wall.b;
+    if (a === b || distance(verticesById.get(a), verticesById.get(b)) < MIN_SIZE) {
+      throw new Error('Avvicina il vertice senza sovrapporre gli estremi della stessa parete.');
+    }
+    if (connections.get(a)?.has(b) || connections.get(b)?.has(a)) {
+      throw new Error('L’aggancio sovrapporrebbe due pareti.');
+    }
+    if (!connections.has(a)) connections.set(a, new Set());
+    connections.get(a).add(b);
+    walls.push(a === wall.a && b === wall.b ? wall : { ...wall, a, b });
+  }
+  const updated = { ...project, vertices, walls };
+  if (project.openings.some(opening => !openingFits(opening, wallLength(updated, opening.wallId), project.openings))) {
+    throw new Error('Lo spostamento metterebbe un’apertura fuori dalla sua parete.');
+  }
+  if (roomArea(project) !== null && roomArea(updated) === null) {
+    throw new Error('Lo spostamento farebbe incrociare o degenerare le pareti della stanza.');
+  }
+  project.vertices = vertices;
+  project.walls = walls;
+  return vertex;
 }
 
 export function projectToWall(project, wallOrId, point) {
@@ -321,19 +468,59 @@ export function addOpening(project, kind, wallId, point) {
     lastEnd = end;
   }
   if (!Number.isFinite(bestGap)) throw new Error('Non c’è spazio per questo preset sulla parete.');
+  const snapshots = snapshotOpeningSegments(project, wallId);
   project.openings.push(opening);
+  refreshOpeningSegments(project, snapshots);
+  return opening;
+}
+
+export function moveOpening(project, id, point) {
+  assertPoint(point);
+  const opening = findEntity(project.openings, id, 'Apertura');
+  const { beforeStart, afterEnd } = openingLimits(project, opening);
+  const radius = opening.width / 2;
+  const desired = projectToWall(project, opening.wallId, point).offset;
+  const offset = Math.min(afterEnd - radius, Math.max(beforeStart + radius, desired));
+  if (Math.abs(opening.offset - offset) <= EPSILON) return opening;
+  const snapshots = snapshotOpeningSegments(project, opening.wallId);
+  opening.offset = offset;
+  delete opening.measured.offset;
+  refreshOpeningSegments(project, snapshots);
   return opening;
 }
 
 export function measureOpening(project, id, field, value) {
+  const opening = findEntity(project.openings, id, 'Apertura');
+  if (field === 'wall') {
+    measureWall(project, opening.wallId, value);
+    return opening;
+  }
+  if (field === 'before' || field === 'after') {
+    assertSize(value, true);
+    const { beforeStart, afterEnd, previousId, nextId } = openingLimits(project, opening);
+    if (value > afterEnd - beforeStart - opening.width + EPSILON) {
+      throw new Error('La quota del tratto supera lo spazio libero sulla parete.');
+    }
+    const radius = opening.width / 2;
+    const offset = field === 'before' ? beforeStart + value + radius : afterEnd - value - radius;
+    const snapshots = snapshotOpeningSegments(project, opening.wallId);
+    if (Math.abs(opening.offset - offset) > EPSILON) delete opening.measured.offset;
+    opening.offset = offset;
+    refreshOpeningSegments(project, snapshots);
+    opening.measured[field] = true;
+    const neighbor = project.openings.find(item => item.id === (field === 'before' ? previousId : nextId));
+    if (neighbor) neighbor.measured[field === 'before' ? 'after' : 'before'] = true;
+    return opening;
+  }
   if (!['offset', 'width', 'height', 'sill'].includes(field)) throw new Error('Questa quota non appartiene all’apertura selezionata.');
   assertSize(value, field === 'sill' || field === 'offset');
-  const opening = findEntity(project.openings, id, 'Apertura');
   const candidate = { ...opening, [field]: value };
   if (!openingFits(candidate, wallLength(project, opening.wallId), project.openings)) {
     throw new Error('La quota supera il limite della parete o invade un’altra apertura.');
   }
+  const snapshots = snapshotOpeningSegments(project, opening.wallId);
   opening[field] = value;
+  refreshOpeningSegments(project, snapshots);
   opening.measured[field] = true;
   return opening;
 }
@@ -353,7 +540,11 @@ export function removeEntity(project, kind, id) {
   } else if (kind === 'obstacle') {
     project.obstacles = project.obstacles.filter(obstacle => obstacle.id !== id);
   } else if (kind === 'opening') {
+    const removed = project.openings.find(opening => opening.id === id);
+    if (!removed) return;
+    const snapshots = snapshotOpeningSegments(project, removed.wallId);
     project.openings = project.openings.filter(opening => opening.id !== id);
+    refreshOpeningSegments(project, snapshots);
   } else {
     throw new Error('L’elemento selezionato non si può eliminare.');
   }
@@ -481,7 +672,10 @@ export function validateProject(raw) {
     const id = assignId(item);
     const wall = wallsById.get(item.wallId);
     if (!wall?.measured || !Object.hasOwn(openingPresets, item.kind)) throw new Error('Il file contiene un’apertura senza una parete quotata.');
-    const opening = { id, kind: item.kind, wallId: item.wallId, measured: validatedFlags(item.measured, openingFields) };
+    const opening = {
+      id, kind: item.kind, wallId: item.wallId,
+      measured: validatedFlags(item.measured, [...openingFields, 'before', 'after'])
+    };
     for (const field of openingFields) {
       assertSize(item[field], field === 'sill' || field === 'offset');
       opening[field] = item[field];

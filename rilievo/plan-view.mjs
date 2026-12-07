@@ -1,4 +1,4 @@
-import { getWallPoints, projectToWall, wallLength } from './geometry.mjs';
+import { getWallPoints, openingSegments, projectToWall, wallLength } from './geometry.mjs';
 
 const metres = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 5 });
 export const formatMetres = value => metres.format(value) + ' m';
@@ -17,6 +17,39 @@ function openingPoints(project, opening) {
   const dy = (wall.b.y - wall.a.y) / length;
   const point = offset => ({ x: wall.a.x + dx * offset, y: wall.a.y + dy * offset });
   return [point(opening.offset - opening.width / 2), point(opening.offset + opening.width / 2)];
+}
+
+export function technicalDimensions(project) {
+  const bounds = projectBounds(project);
+  if (!bounds) return [];
+  const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
+  const result = [];
+  for (const wall of project.walls) {
+    const { a, b } = getWallPoints(project, wall);
+    const length = wallLength(project, wall);
+    const direction = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+    const normal = { x: direction.y, y: -direction.x };
+    if ((center.x - a.x) * normal.x + (center.y - a.y) * normal.y > 0) {
+      normal.x *= -1;
+      normal.y *= -1;
+    }
+    const openings = project.openings.filter(item => item.wallId === wall.id);
+    result.push({ a, b, normal, rank: openings.length ? 2 : 1, value: length, measured: wall.measured,
+      target: { kind: 'wall', id: wall.id, field: 'length' } });
+    const at = offset => ({ x: a.x + direction.x * offset, y: a.y + direction.y * offset });
+    for (const opening of openings) {
+      const { before, after, beforeStart, afterEnd } = openingSegments(project, opening.id);
+      const left = opening.offset - opening.width / 2;
+      const right = opening.offset + opening.width / 2;
+      for (const [field, start, end, value] of [
+        ['before', beforeStart, left, before], ['width', left, right, opening.width], ['after', right, afterEnd, after]
+      ]) {
+        result.push({ a: at(start), b: at(end), normal, rank: 1, value, measured: Boolean(opening.measured?.[field]),
+          target: { kind: 'opening', id: opening.id, field } });
+      }
+    }
+  }
+  return result;
 }
 
 export function projectBounds(project) {
@@ -59,9 +92,20 @@ export function hitWall(project, point, tolerance) {
 
 export function hitPlan(project, point, tolerance) {
   for (const opening of [...project.openings].reverse()) {
-    if (segmentDistance(point, ...openingPoints(project, opening)) <= tolerance) {
+    const [a, b] = openingPoints(project, opening);
+    if (segmentDistance(point, a, b) <= tolerance) {
       return { kind: 'opening', id: opening.id };
     }
+    if (opening.kind !== 'door') continue;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const leaf = { x: a.x - dy, y: a.y + dx };
+    const span = Math.hypot(dx, dy);
+    const radialX = point.x - a.x;
+    const radialY = point.y - a.y;
+    const onArc = radialX * dx + radialY * dy >= 0 && radialY * dx - radialX * dy >= 0 &&
+      Math.abs(Math.hypot(radialX, radialY) - span) <= tolerance;
+    if (onArc || segmentDistance(point, a, leaf) <= tolerance) return { kind: 'opening', id: opening.id };
   }
   const wall = hitWall(project, point, tolerance);
   if (wall) return { kind: 'wall', id: wall.id };
@@ -94,6 +138,18 @@ export function createPlanView(canvas, projectForView) {
   function toWorld(point) {
     return { x: (point.x - size.width / 2) / camera.scale + camera.x,
       y: (point.y - size.height / 2) / camera.scale + camera.y };
+  }
+  function dimensionLayout(project) {
+    return technicalDimensions(project).map(dimension => {
+      const a = toScreen(dimension.a);
+      const b = toScreen(dimension.b);
+      const offset = dimension.rank === 1 ? 28 : 62;
+      const shift = point => ({ x: point.x + dimension.normal.x * offset, y: point.y + dimension.normal.y * offset });
+      const start = shift(a);
+      const end = shift(b);
+      return { ...dimension, actualStart: a, actualEnd: b, start, end,
+        labelPoint: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 } };
+    });
   }
   function paint() {
     pendingPaint = null;
@@ -149,7 +205,6 @@ export function createPlanView(canvas, projectForView) {
       for (let y = start.y; y < size.height; y += step * camera.scale) segment({ x: 0, y }, { x: size.width, y }, grid, 1);
     }
 
-    const dimensions = [];
     for (const wall of project.walls) {
       const { a, b } = getWallPoints(project, wall);
       const start = toScreen(a);
@@ -158,13 +213,6 @@ export function createPlanView(canvas, projectForView) {
       if (!wall.measured && !selected) ctx.setLineDash([6, 4]);
       segment(start, end, selected ? accent : ink, selected ? 5 : 3.5);
       ctx.setLineDash([]);
-      const px = Math.hypot(end.x - start.x, end.y - start.y);
-      if (selected || px > 95) dimensions.push([
-        formatMetres(wallLength(project, wall)),
-        (start.x + end.x) / 2 + (end.y - start.y) / Math.max(px, 1) * 16,
-        (start.y + end.y) / 2 - (end.x - start.x) / Math.max(px, 1) * 16,
-        selected ? accent : wall.measured ? ink : muted
-      ]);
     }
 
     for (const opening of project.openings) {
@@ -219,7 +267,36 @@ export function createPlanView(canvas, projectForView) {
       ctx.stroke();
     }
 
-    for (const args of dimensions) label(...args);
+    const drawnDimensions = new Set();
+    for (const dimension of dimensionLayout(project)) {
+      const { actualStart, actualEnd, start, end, labelPoint, normal, value, target } = dimension;
+      const key = [start.x, start.y, end.x, end.y].map(Math.round).join(',');
+      if (drawnDimensions.has(key)) continue;
+      drawnDimensions.add(key);
+      const color = appearance.selection?.id === target.id ? accent : dimension.measured ? ink : muted;
+      segment(actualStart, start, color, 0.75);
+      segment(actualEnd, end, color, 0.75);
+      segment(start, end, color, 1);
+      for (const point of [start, end]) {
+        segment({ x: point.x - 4 * (normal.x + normal.y), y: point.y - 4 * (normal.y - normal.x) },
+          { x: point.x + 4 * (normal.x + normal.y), y: point.y + 4 * (normal.y - normal.x) }, color, 1.3);
+      }
+      if (Math.hypot(end.x - start.x, end.y - start.y) > 36 || appearance.selection?.id === target.id) {
+        label(formatMetres(value), labelPoint.x, labelPoint.y, color);
+      }
+    }
+    if (appearance.corners) {
+      for (const vertex of project.vertices) {
+        const point = toScreen(vertex);
+        ctx.fillStyle = background;
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
     if (appearance.draft) {
       const { start, end, tool } = appearance.draft;
       const a = toScreen(start);
@@ -282,6 +359,20 @@ export function createPlanView(canvas, projectForView) {
     toWorld,
     toScreen,
     render,
+    dimensionAt(point) {
+      let candidate = null;
+      let closest = 16;
+      for (const row of dimensionLayout(projectForView())) {
+        const span = Math.hypot(row.end.x - row.start.x, row.end.y - row.start.y);
+        const centerDistance = Math.hypot(point.x - row.labelPoint.x, point.y - row.labelPoint.y);
+        const gap = span > 8 ? Math.min(centerDistance, segmentDistance(point, row.start, row.end)) : centerDistance;
+        if (gap < closest) {
+          closest = gap;
+          candidate = row.target;
+        }
+      }
+      return candidate;
+    },
     screenPoint: event => {
       const rect = canvas.getBoundingClientRect();
       return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -308,7 +399,7 @@ export function createPlanView(canvas, projectForView) {
         const width = Math.max(0.5, bounds.right - bounds.left);
         const height = Math.max(0.5, bounds.bottom - bounds.top);
         camera = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2,
-          scale: Math.max(9, Math.min(240, (size.width - 110) / width, (size.height - 110) / height)) };
+          scale: Math.max(9, Math.min(240, (size.width - 170) / width, (size.height - 170) / height)) };
       }
       render();
     }

@@ -1,5 +1,6 @@
 import {
-  addObstacle, addOpening, addWall, createProject, measureObstacle, measureOpening, measureWall,
+  addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
+  moveCorner, moveOpening, openingSegments,
   removeEntity, roomArea, setRoomHeight, snapPoint, validateProject, wallLength
 } from './geometry.mjs';
 import { createBoschConnection } from './ble.mjs';
@@ -16,15 +17,15 @@ const useTouchKeypad = window.matchMedia?.('(any-pointer: coarse)').matches ?? f
 const projectMenu = $('project-menu');
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
-  select: 'Tocca un muro per quotarlo con il Bosch, o un elemento per vederne le quote.',
+  select: 'Tocca una quota per modificarla. Trascina un’apertura o un punto d’angolo per spostarlo.',
   pan: 'Trascina per spostare la pianta. Usa due dita per lo zoom.',
-  wall: 'Traccia un muro. Avvicinati a un estremo per agganciarlo.',
+  wall: 'Traccia con Apple Pencil. Con il dito puoi selezionare e spostare la vista.',
   rectangle: 'Trascina da un angolo a quello opposto.',
   square: 'Trascina da un angolo per definire il lato.',
   circle: 'Trascina dal centro fino al bordo.',
   'obstacle-line': 'Traccia la linea dell’ingombro.',
-  door: 'Tocca un punto di un muro già quotato per inserire una porta.',
-  window: 'Tocca un punto di un muro già quotato per inserire una finestra.'
+  door: 'Tocca con Apple Pencil un muro quotato per inserire una porta.',
+  window: 'Tocca con Apple Pencil un muro quotato per inserire una finestra.'
 };
 const obstacleKinds = { rect: 'Rettangolo', square: 'Quadrato', circle: 'Cerchio', line: 'Ingombro lineare' };
 const openingKinds = { door: 'Porta', window: 'Finestra' };
@@ -39,6 +40,7 @@ let selection = null;
 let draft = null;
 let marker = null;
 let gesture = null;
+let editPreview = null;
 let quote = null;
 let armed = false;
 let replaceQuoteDigits = false;
@@ -69,7 +71,7 @@ try {
   restoreMessage = 'Il rilievo salvato non è stato caricato. Puoi importare una copia dal menu Progetto.';
 }
 
-const view = createPlanView(canvas, () => project);
+const view = createPlanView(canvas, () => editPreview || project);
 
 function announce(message) {
   $('app-status').textContent = message;
@@ -101,7 +103,7 @@ function commit(operation, message) {
 }
 
 function refreshPlan() {
-  view.render({ selection, draft, snap: marker, grid: settings.grid, light: settings.theme === 'light' });
+  view.render({ selection, draft, snap: marker, corners: tool === 'select', grid: settings.grid, light: settings.theme === 'light' });
 }
 
 function chooseTool(next) {
@@ -123,8 +125,15 @@ function dimensionsOf(target, item) {
   if (target.kind === 'wall') return [{ field: 'length', label: 'Lunghezza', value: wallLength(project, item), measured: item.measured }];
   const values = (field, label) => ({ field, label, value: item[field], measured: Boolean(item.measured?.[field]) });
   if (target.kind === 'opening') {
-    const fields = [values('width', 'Larghezza'), values('height', 'Altezza'), values('offset', 'Posizione al centro')];
-    if (item.kind === 'window') fields.splice(2, 0, values('sill', 'Davanzale da terra'));
+    const segments = openingSegments(project, item.id);
+    const fields = [
+      values('width', 'Larghezza'), values('height', 'Altezza'),
+      { field: 'before', label: 'Spalletta iniziale', value: segments.before, measured: Boolean(item.measured?.before) },
+      { field: 'after', label: 'Spalletta finale', value: segments.after, measured: Boolean(item.measured?.after) },
+      { field: 'wall', label: 'Muro totale', value: segments.wall, measured: true },
+      values('offset', 'Posizione al centro')
+    ];
+    if (item.kind === 'window') fields.push(values('sill', 'Davanzale da terra'));
     return fields;
   }
   if (item.kind === 'circle') return [values('diameter', 'Diametro')];
@@ -146,7 +155,7 @@ function render() {
       detail = item.measured ? 'Lunghezza quotata' : 'Lunghezza stimata dal disegno';
     } else if (selection.kind === 'opening') {
       title = openingKinds[item.kind];
-      detail = 'La posizione si misura dall’inizio del muro al centro dell’apertura.';
+      detail = 'Trascina per spostare. Quotare una spalletta aggiorna la quota dell’altra.';
     } else {
       title = obstacleKinds[item.kind];
       detail = 'Seleziona la dimensione da misurare.';
@@ -162,7 +171,7 @@ function render() {
       value.textContent = Number.isFinite(dimension.value) ? formatMetres(dimension.value) : '—';
       button.append(field, value);
       if (dimension.measured) button.dataset.measured = 'true';
-      button.addEventListener('click', () => openQuote(target));
+      button.addEventListener('click', () => openQuote(target, target.kind === 'opening'));
       list.append(button);
     }
   }
@@ -190,7 +199,7 @@ function openQuote(target, armOnOpen = false) {
   quoteValue.value = Number.isFinite(target.value)
     ? new Intl.NumberFormat('it-IT', { useGrouping: false, maximumFractionDigits: 5 }).format(target.value)
     : '';
-  $('quote-status').textContent = armed ? 'Prendi una nuova misura sul Bosch. Sarà applicata a questo muro.' : '';
+  $('quote-status').textContent = armed ? 'Prendi una nuova misura sul Bosch. Sarà applicata a questa quota.' : '';
   setQuoteKeypad(false);
   replaceQuoteDigits = true;
   quoteDialog.showModal();
@@ -233,7 +242,8 @@ function updateArmButton() {
 }
 
 function applyQuote(value, laser) {
-  if (!quote || !Number.isFinite(value) || value <= 0 && !(value === 0 && quote.field === 'sill')) {
+  const allowsZero = quote && ['sill', 'before', 'after', 'offset'].includes(quote.field);
+  if (!quote || !Number.isFinite(value) || value < 0 || (value === 0 && !allowsZero)) {
     throw new Error('Inserisci una misura valida in metri.');
   }
   const { kind, id, field, label } = quote;
@@ -253,7 +263,8 @@ function updateBluetooth(state) {
   phase = state.phase;
   $('ble-status').textContent = state.message;
   $('ble-connect').disabled = ['unavailable', 'connecting'].includes(phase);
-  $('ble-connect').textContent = ['ready', 'enabling', 'listening'].includes(phase) ? 'Disconnetti' : 'Connetti Bosch';
+  $('ble-connect').textContent = ['ready', 'enabling', 'listening', 'reconnecting'].includes(phase) ? 'Disconnetti' : 'Connetti Bosch';
+  $('ble-sync').hidden = phase !== 'ready';
   $('ble-sync').disabled = phase !== 'ready';
   if (armed && phase !== 'listening') {
     armed = false;
@@ -277,10 +288,11 @@ const bosch = createBoschConnection({
   }
 });
 updateBluetooth(bosch.state);
+bosch.start();
 
 for (const button of toolButtons) button.addEventListener('click', () => chooseTool(button.dataset.tool));
 $('ble-connect').addEventListener('click', () => {
-  if (['ready', 'enabling', 'listening'].includes(phase)) bosch.disconnect();
+  if (['ready', 'enabling', 'listening', 'reconnecting'].includes(phase)) bosch.disconnect();
   else bosch.connect();
 });
 $('ble-sync').addEventListener('click', () => bosch.enableSync());
@@ -346,6 +358,26 @@ function pinchFrom(touches) {
 }
 function tolerance() { return Math.min(0.35, 18 / view.scale); }
 
+function editTarget(screen) {
+  if (view.dimensionAt(screen)) return null;
+  const position = view.toWorld(screen);
+  const corner = project.vertices.find(vertex => separation(screen, view.toScreen(vertex)) <= 12);
+  if (corner) return { kind: 'corner', id: corner.id, offset: { x: corner.x - position.x, y: corner.y - position.y } };
+  const picked = hitPlan(project, position, tolerance());
+  if (picked?.kind !== 'opening') return null;
+  const opening = itemFor(picked);
+  const { a, b } = getWallPoints(project, opening.wallId);
+  const ratio = opening.offset / wallLength(project, opening.wallId);
+  return { ...picked, offset: { x: a.x + (b.x - a.x) * ratio - position.x, y: a.y + (b.y - a.y) * ratio - position.y } };
+}
+
+function moveEditedItem(next, edit, screen) {
+  const world = view.toWorld(screen);
+  const point = { x: world.x + edit.offset.x, y: world.y + edit.offset.y };
+  if (edit.kind === 'opening') return moveOpening(next, edit.id, point);
+  return moveCorner(next, edit.id, point, tolerance(), { orthogonal: settings.ortho });
+}
+
 function pointForStroke(screen, start = null) {
   const point = view.toWorld(screen);
   if (tool !== 'wall' && tool !== 'obstacle-line') return point;
@@ -360,7 +392,10 @@ canvas.addEventListener('pointerdown', event => {
   if (event.pointerType === 'touch' && [...pointers.values()].some(pointer => pointer.type === 'pen')) return;
   event.preventDefault();
   const point = view.screenPoint(event);
-  if (event.pointerType === 'pen') pointers.clear();
+  if (event.pointerType === 'pen') {
+    pointers.clear();
+    editPreview = null;
+  }
   pointers.set(event.pointerId, { type: event.pointerType, point });
   canvas.setPointerCapture(event.pointerId);
   const touches = touchPoints();
@@ -368,14 +403,18 @@ canvas.addEventListener('pointerdown', event => {
     if (gesture?.mode === 'pinch' && pointers.has(gesture.first) && pointers.has(gesture.second)) return;
     draft = null;
     marker = null;
+    editPreview = null;
     gesture = pinchFrom(touches);
     refreshPlan();
     return;
   }
   if (gesture && gesture.mode === 'pinch' && event.pointerType !== 'pen') return;
+  const create = event.pointerType === 'pen' && event.button === 0;
+  const selecting = tool === 'select' || !create;
   const mode = event.button === 1 || tool === 'pan' ? 'pan' :
-    ['select', 'door', 'window'].includes(tool) ? 'tap' : 'draw';
-  gesture = { id: event.pointerId, mode, origin: point, previous: point };
+    selecting ? 'select' : ['door', 'window'].includes(tool) ? 'place' : 'draw';
+  gesture = { id: event.pointerId, mode, origin: point, previous: point,
+    edit: mode === 'select' ? editTarget(point) : null };
   if (mode === 'draw') {
     const start = pointForStroke(point);
     draft = { tool, start, end: start };
@@ -388,7 +427,7 @@ canvas.addEventListener('pointermove', event => {
   const point = view.screenPoint(event);
   const pointer = pointers.get(event.pointerId);
   if (!pointer) {
-    if (!gesture && tool === 'wall' && event.pointerType !== 'touch') {
+    if (!gesture && tool === 'wall' && event.pointerType === 'pen') {
       const target = pointForStroke(point);
       marker = target.vertexId ? target : null;
       refreshPlan();
@@ -405,7 +444,21 @@ canvas.addEventListener('pointermove', event => {
     if (gesture.span > 0 && next.span > 0) view.zoom(next.span / gesture.span, next.origin);
     gesture = next;
   } else if (gesture?.id === event.pointerId) {
+    if (gesture.mode === 'select' && separation(point, gesture.origin) >= 8) {
+      gesture.mode = gesture.edit ? 'edit' : 'pan';
+      if (gesture.edit?.kind === 'opening') selection = { kind: 'opening', id: gesture.edit.id };
+    }
     if (gesture.mode === 'pan') view.pan(point.x - gesture.previous.x, point.y - gesture.previous.y);
+    if (gesture.mode === 'edit') {
+      try {
+        const next = JSON.parse(JSON.stringify(project));
+        moveEditedItem(next, gesture.edit, point);
+        editPreview = next;
+      } catch {
+        editPreview = null;
+      }
+      refreshPlan();
+    }
     if (draft && gesture.mode === 'draw') {
       draft.end = pointForStroke(point, draft.start);
       marker = draft.end.vertexId ? draft.end : null;
@@ -416,6 +469,17 @@ canvas.addEventListener('pointermove', event => {
 });
 
 function selectOnPlan(point) {
+  const dimension = view.dimensionAt(point);
+  if (dimension) {
+    const { field, ...target } = dimension;
+    const item = itemFor(target);
+    if (item) {
+      selection = target;
+      const property = dimensionsOf(target, item).find(data => data.field === field);
+      if (property) openQuote({ ...target, ...property, title: target.kind === 'wall' ? 'Muro' : openingKinds[item.kind] }, true);
+      return;
+    }
+  }
   selection = hitPlan(project, view.toWorld(point), tolerance());
   if (!selection) return;
   if (selection.kind === 'wall' && phase === 'listening') {
@@ -426,12 +490,8 @@ function selectOnPlan(point) {
   }
 }
 
-function tapOnPlan(point) {
+function placeOpening(point) {
   const world = view.toWorld(point);
-  if (tool === 'select') {
-    selectOnPlan(point);
-    return;
-  }
   const wall = hitWall(project, world, tolerance());
   if (!wall) throw new Error('Tocca un punto su un muro già quotato.');
   const opening = commit(next => addOpening(next, tool, wall.id, world), openingKinds[tool] + ' inserita. Seleziona una quota nel pannello.');
@@ -457,8 +517,14 @@ function finishPointer(event, cancelled) {
   gesture = null;
   draft = null;
   marker = null;
+  editPreview = null;
   try {
-    if (!cancelled && ended.mode === 'tap' && separation(screen, ended.origin) < 14) tapOnPlan(screen);
+    if (!cancelled && ended.mode === 'select' && separation(screen, ended.origin) < 14) selectOnPlan(screen);
+    if (!cancelled && ended.mode === 'place' && separation(screen, ended.origin) < 14) placeOpening(screen);
+    if (!cancelled && ended.mode === 'edit') {
+      commit(next => moveEditedItem(next, ended.edit, screen),
+        ended.edit.kind === 'opening' ? 'Apertura spostata.' : 'Angolo spostato.');
+    }
     if (!cancelled && ended.mode === 'draw' && separation(screen, ended.origin) < 10) {
       selectOnPlan(screen);
       if (selection) chooseTool('select');
@@ -533,7 +599,7 @@ $('room-name').addEventListener('change', () => {
 });
 
 function download(contents, type, extension) {
-  const blob = new Blob([contents], { type });
+  const blob = contents instanceof Blob ? contents : new Blob([contents], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -560,6 +626,22 @@ $('export-svg').addEventListener('click', () => {
     closeProjectMenu('Pianta SVG esportata.');
   } catch (error) {
     closeProjectMenu(error.message);
+  }
+});
+$('export-cad').addEventListener('click', async () => {
+  const button = $('export-cad');
+  button.disabled = true;
+  try {
+    const [{ exportSurveyArchive }, { loadDwgConverter }] = await Promise.all([
+      import('./cad-export.mjs'), import('./dwg.mjs')
+    ]);
+    const archive = exportSurveyArchive(project, projectName, await loadDwgConverter());
+    download(archive.blob, 'application/zip', '.zip');
+    closeProjectMenu('Archivio esportato: PDF e ' + archive.cadFormat + '.');
+  } catch (error) {
+    closeProjectMenu(error.message);
+  } finally {
+    button.disabled = false;
   }
 });
 $('import-project').addEventListener('click', () => $('import-file').click());

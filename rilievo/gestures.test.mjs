@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+test('a laser reading only changes the armed wall and a pinch cannot create a wall', async () => {
+  class Element extends EventTarget {
+    children = [];
+    dataset = {};
+    setAttribute() {}
+    replaceChildren() { this.children = []; }
+    append(...children) { this.children.push(...children); }
+    click() { if (!this.disabled) this.dispatchEvent(new Event('click')); }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.dispatchEvent(new Event('close')); }
+    setPointerCapture() {}
+    getBoundingClientRect() { return { left: 0, top: 0, width: 900, height: 680 }; }
+    getContext() { return {}; }
+  }
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const elements = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, new Element()]));
+  const tools = new Map([...html.matchAll(/\bdata-tool="([^"]+)"/g)].map(([, tool]) =>
+    [tool, Object.assign(new Element(), { dataset: { tool } })]));
+  const element = id => elements.get(id);
+  const characteristic = new Element();
+  const device = Object.assign(new Element(), { name: 'Bosch PLR 50 C' });
+  let writes = 0;
+  characteristic.startNotifications = async () => {};
+  characteristic.writeValueWithResponse = async data => {
+    assert.deepEqual([...data], [192, 85, 2, 1, 0, 26]);
+    writes++;
+  };
+  device.gatt = {
+    connected: false,
+    async connect() { this.connected = true; return this; },
+    async getPrimaryService() { return { async getCharacteristic() { return characteristic; } }; },
+    disconnect() { this.connected = false; }
+  };
+  let saved;
+  globalThis.document = Object.assign(new Element(), {
+    getElementById: element, querySelectorAll: () => [...tools.values()],
+    createElement: () => new Element(), documentElement: new Element()
+  });
+  globalThis.window = Object.assign(new Element(), { matchMedia: () => ({ matches: true }) });
+  globalThis.ResizeObserver = class { observe() {} };
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.localStorage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
+  globalThis.isSecureContext = true;
+  Object.defineProperty(globalThis, 'navigator', { value: { bluetooth: { async requestDevice() { return device; } } } });
+  await import('./app.mjs');
+
+  const pointer = (type, x, y, id = 1, pointerType = 'pen') =>
+    element('plan-canvas').dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
+      { pointerId: id, clientX: x, clientY: y, button: 0, pointerType }));
+  const reading = metres => {
+    const data = new DataView(new ArrayBuffer(20));
+    [0xc0, 0x55, 0x10, 0x06].forEach((value, offset) => data.setUint8(offset, value));
+    data.setFloat32(7, metres, true);
+    characteristic.value = data;
+    characteristic.dispatchEvent(new Event('characteristicvaluechanged'));
+  };
+  const walls = () => JSON.parse(saved).project.walls;
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+
+  pointer('pointerdown', 320, 180);
+  pointer('pointerdown', 310, 170, 2, 'touch'); // Palm during the pen stroke.
+  pointer('pointermove', 590, 185);
+  pointer('pointerup', 590, 185);
+  pointer('pointerup', 313, 171, 2, 'touch');
+  assert.equal(walls().length, 1);
+  assert.equal(walls()[0].measured, false);
+
+  element('ble-connect').click();
+  await tick();
+  element('ble-sync').click();
+  await tick();
+  reading(7);
+  assert.equal(walls()[0].measured, false);
+  tools.get('select').click();
+  pointer('pointerdown', 440, 180);
+  pointer('pointerup', 440, 180);
+  assert.equal(element('quote-dialog').open, true);
+  assert.equal(element('quote-arm').textContent, 'Annulla attesa');
+  reading(4.5);
+  reading(8);
+  assert.equal(walls()[0].measurement, 4.5);
+  assert.equal(element('quote-dialog').open, false);
+
+  pointer('pointerdown', 440, 180);
+  pointer('pointerup', 440, 180);
+  assert.equal(element('quote-dialog').open, true);
+  element('quote-cancel').click();
+  reading(9);
+  assert.equal(walls()[0].measurement, 4.5);
+  assert.equal(writes, 1);
+
+  const plan = () => JSON.parse(saved).project;
+  tools.get('door').click();
+  pointer('pointerdown', 500, 180, 2, 'touch');
+  pointer('pointerup', 500, 180, 2, 'touch');
+  assert.equal(plan().openings.length, 0);
+  if (element('quote-dialog').open) element('quote-cancel').click();
+  pointer('pointerdown', 500, 180);
+  pointer('pointerup', 500, 180);
+  assert.equal(plan().openings.length, 1);
+  element('dimension-list').children[0].click();
+  reading(1);
+  assert.equal(plan().openings[0].width, 1);
+  const originalOffset = plan().openings[0].offset;
+  pointer('pointerdown', 500, 180, 2, 'touch');
+  pointer('pointermove', 550, 180, 2, 'touch');
+  pointer('pointerup', 550, 180, 2, 'touch');
+  assert.ok(plan().openings[0].offset > originalOffset);
+  pointer('pointerdown', 370, 152, 2, 'touch');
+  pointer('pointerup', 370, 152, 2, 'touch');
+  assert.equal(element('quote-label').textContent, 'Spalletta iniziale (m)');
+  reading(1.25);
+  assert.equal(plan().openings[0].offset, 1.75);
+  assert.equal(walls()[0].measurement, 4.5);
+
+  tools.get('wall').click();
+  pointer('pointerdown', 360, 330, 2, 'touch');
+  pointer('pointerdown', 540, 330, 3, 'touch');
+  pointer('pointermove', 620, 330, 3, 'touch');
+  pointer('pointerup', 360, 330, 2, 'touch');
+  pointer('pointerdown', 300, 330, 4, 'touch');
+  pointer('pointermove', 240, 330, 4, 'touch');
+  pointer('pointerup', 620, 330, 3, 'touch');
+  pointer('pointerup', 240, 330, 4, 'touch');
+  assert.equal(walls().length, 1);
+
+  element('room-height').click();
+  assert.equal(element('quote-value').readOnly, true);
+  assert.equal(element('quote-value').inputMode, 'none');
+  element('quote-arm').click();
+  element('quote-keypad-toggle').click();
+  assert.equal(element('quote-keypad').hidden, false);
+  for (const key of ['2', ',', '8', '4', 'Backspace']) {
+    element('quote-value').dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
+  }
+  assert.equal(element('quote-value').value, '2,8');
+  reading(12);
+  assert.equal(JSON.parse(saved).project.height, null);
+  element('quote-apply').click();
+  assert.equal(JSON.parse(saved).project.height, 2.8);
+});
