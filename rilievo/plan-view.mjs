@@ -1,4 +1,4 @@
-import { getWallPoints, openingSegments, projectToWall, wallLength } from './geometry.mjs';
+import { getWallPoints, obstacleWallClearances, openingSegments, projectToWall, wallLength } from './geometry.mjs';
 
 const metres = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 5 });
 export const formatMetres = value => metres.format(value) + ' m';
@@ -20,7 +20,7 @@ function openingPoints(project, opening) {
   return [point(opening.offset - opening.width / 2), point(opening.offset + opening.width / 2)];
 }
 
-export function technicalDimensions(project) {
+export function technicalDimensions(project, activeObstacleId = null, includeRecordedClearances = true) {
   const bounds = projectBounds(project);
   if (!bounds) return [];
   const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
@@ -90,12 +90,19 @@ export function technicalDimensions(project) {
         obstacleDimension(item, 'depth', 'P', { x, y: y - item.depth / 2 }, { x, y: y + item.depth / 2 });
       }
     }
+    if (item.id !== activeObstacleId && !(includeRecordedClearances && item.wallClearances?.length)) continue;
+    for (const gap of obstacleWallClearances(project, item)) {
+      if (item.id !== activeObstacleId && !gap.measured) continue;
+      result.push({ a: gap.edge, b: gap.face, normal: { x: -gap.normal.y, y: gap.normal.x }, rank: 0,
+        prefix: 'Dist.', value: Math.max(0, gap.gap), measured: gap.measured,
+        target: { kind: 'obstacle', id: item.id, field: 'gap:' + gap.wallId } });
+    }
   }
   return result;
 }
 
 function dimensionSpacing(rank) {
-  return rank === 1 ? 28 : rank === 2 ? 62 : 92 + (rank - 3) * 28;
+  return rank === 0 ? 0 : rank === 1 ? 28 : rank === 2 ? 62 : 92 + (rank - 3) * 28;
 }
 
 export function projectBounds(project) {
@@ -153,6 +160,14 @@ export function hitPlan(project, point, tolerance) {
       Math.abs(Math.hypot(radialX, radialY) - span) <= tolerance;
     if (onArc || segmentDistance(point, a, leaf) <= tolerance) return { kind: 'opening', id: opening.id };
   }
+  for (const item of [...project.obstacles].reverse()) {
+    if (item.kind === 'line') continue;
+    const dx = Math.abs(point.x - item.x);
+    const dy = Math.abs(point.y - item.y);
+    const inside = item.kind === 'circle' ? Math.hypot(dx, dy) < item.diameter / 2 :
+      dx < item.width / 2 && dy < item.depth / 2;
+    if (inside) return { kind: 'obstacle', id: item.id };
+  }
   const wall = hitWall(project, point, tolerance);
   if (wall) return { kind: 'wall', id: wall.id };
   for (const obstacle of [...project.obstacles].reverse()) {
@@ -186,7 +201,8 @@ export function createPlanView(canvas, projectForView) {
       y: (point.y - size.height / 2) / camera.scale + camera.y };
   }
   function dimensionLayout(project) {
-    return technicalDimensions(project).map(dimension => {
+    const activeId = appearance.selection?.kind === 'obstacle' ? appearance.selection.id : null;
+    return technicalDimensions(project, activeId, false).map(dimension => {
       const a = toScreen(dimension.a);
       const b = toScreen(dimension.b);
       const offset = dimensionSpacing(dimension.rank) + (dimension.clearance ?? 0) * camera.scale;
@@ -465,7 +481,7 @@ export function createPlanView(canvas, projectForView) {
       } else {
         const width = Math.max(0.5, bounds.right - bounds.left);
         const height = Math.max(0.5, bounds.bottom - bounds.top);
-        const largestRank = Math.max(2, ...technicalDimensions(project).map(row => row.rank));
+        const largestRank = Math.max(2, ...technicalDimensions(project, null, false).map(row => row.rank));
         const padding = 2 * (dimensionSpacing(largestRank) + 22);
         camera = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2,
           scale: Math.max(9, Math.min(240, (size.width - Math.min(padding, size.width * 0.7)) / width,

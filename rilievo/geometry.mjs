@@ -465,6 +465,88 @@ export function measureObstacle(project, id, field, value) {
   return obstacle;
 }
 
+function obstacleWallGap(project, item, wall) {
+  const { a, b } = getWallPoints(project, wall);
+  const span = distance(a, b);
+  const tangent = { x: (b.x - a.x) / span, y: (b.y - a.y) / span };
+  const normal = { x: -tangent.y, y: tangent.x };
+  const dot = (p, q) => p.x * q.x + p.y * q.y;
+  const axis = item.kind === 'line' ? { x: Math.cos(item.angle) * item.length / 2, y: Math.sin(item.angle) * item.length / 2 } : null;
+  const center = { x: item.x + (axis?.x ?? 0), y: item.y + (axis?.y ?? 0) };
+  if (dot(center, normal) < dot(a, normal)) {
+    normal.x *= -1;
+    normal.y *= -1;
+  }
+  const sign = n => Math.abs(n) < EPSILON ? 0 : Math.sign(n);
+  let support;
+  if (axis) {
+    const side = sign(dot(axis, normal));
+    support = { x: axis.x * side, y: axis.y * side };
+  } else if (item.kind === 'circle') {
+    support = { x: normal.x * item.diameter / 2, y: normal.y * item.diameter / 2 };
+  } else {
+    support = { x: sign(normal.x) * item.width / 2, y: sign(normal.y) * item.depth / 2 };
+  }
+  const face = { x: center.x - support.x, y: center.y - support.y };
+  const along = dot(face, tangent) - dot(a, tangent);
+  if (along < -EPSILON || along > span + EPSILON) return null;
+  const gap = dot(face, normal) - dot(a, normal);
+  const edge = { x: face.x - normal.x * gap, y: face.y - normal.y * gap };
+  const direction = Math.abs(normal.x) > Math.abs(normal.y) ? (normal.x > 0 ? 'sinistra' : 'destra') :
+    (normal.y > 0 ? 'alto' : 'basso');
+  const stored = item.wallClearances?.find(entry => entry.wallId === wall.id);
+  return { wallId: wall.id, normal, face, edge, gap, direction,
+    measured: stored !== undefined && Math.abs(stored.value - gap) < EPSILON * 10 };
+}
+
+export function obstacleWallClearances(project, item) {
+  const gaps = project.walls.map(wall => obstacleWallGap(project, item, wall)).filter(Boolean);
+  gaps.sort((a, b) => Number(b.measured) - Number(a.measured) || Math.abs(a.gap) - Math.abs(b.gap));
+  const first = gaps[0];
+  if (!first) return [];
+  const second = gaps.find(gap => Math.abs(gap.normal.x * first.normal.x + gap.normal.y * first.normal.y) < 0.96);
+  return second ? [first, second] : [first];
+}
+
+export function measureObstacleClearance(project, id, wallId, value) {
+  assertSize(value, true);
+  const item = findEntity(project.obstacles, id, 'Ingombro');
+  const wall = findEntity(project.walls, wallId, 'Parete');
+  const gap = obstacleWallGap(project, item, wall);
+  if (!gap) throw new Error('L’ingombro non è allineato al tratto di parete selezionato.');
+  const { normal } = gap;
+  let dx = normal.x * (value - gap.gap);
+  let dy = normal.y * (value - gap.gap);
+  const fixed = obstacleWallClearances(project, item).find(other =>
+    other.measured && other.wallId !== wallId &&
+    Math.abs(other.normal.x * normal.x + other.normal.y * normal.y) < 0.96);
+  if (fixed) {
+    const { x, y } = fixed.normal;
+    const determinant = normal.x * y - normal.y * x;
+    dx = (value - gap.gap) * y / determinant;
+    dy = -(value - gap.gap) * x / determinant;
+  }
+  const next = { ...item, x: item.x + dx, y: item.y + dy };
+  assertPoint(next);
+  const moved = obstacleWallGap(project, next, wall);
+  if (!moved || Math.abs(moved.gap - value) > EPSILON * 10) {
+    throw new Error('Questa distanza porta l’ingombro fuori dal tratto di parete.');
+  }
+  for (const other of project.walls) {
+    const before = obstacleWallGap(project, item, other);
+    const after = obstacleWallGap(project, next, other);
+    if (before && after && before.gap >= -EPSILON &&
+        (after.gap < -EPSILON || before.normal.x * after.normal.x + before.normal.y * after.normal.y < 0)) {
+      throw new Error('Questa distanza porterebbe l’ingombro oltre una parete.');
+    }
+  }
+  item.x = next.x;
+  item.y = next.y;
+  const keep = item.wallClearances?.filter(entry => entry.wallId !== wallId) ?? [];
+  item.wallClearances = [...keep, { wallId, value }];
+  return item;
+}
+
 export function addOpening(project, kind, wallId, point) {
   assertPoint(point);
   if (!Object.hasOwn(openingPresets, kind)) throw new Error('Tipo di apertura sconosciuto.');
@@ -690,6 +772,15 @@ export function validateProject(raw) {
       shape.angle = item.angle;
     }
     if (kind === 'square' && Math.abs(shape.width - shape.depth) > EPSILON) throw new Error('Un ingombro quadrato ha due lati diversi.');
+    if (Array.isArray(item.wallClearances)) {
+      const entries = new Map();
+      for (const entry of item.wallClearances.slice(0, project.walls.length)) {
+        if (typeof entry?.wallId === 'string' && isCoordinate(entry.value) && entry.value >= 0) {
+          entries.set(entry.wallId, { wallId: entry.wallId, value: entry.value });
+        }
+      }
+      shape.wallClearances = project.walls.flatMap(wall => entries.has(wall.id) ? [entries.get(wall.id)] : []);
+    }
     return shape;
   });
   const openingFields = ['offset', 'width', 'height', 'sill'];

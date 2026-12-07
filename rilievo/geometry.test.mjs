@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle,
   measureOpening, measureWall, moveCorner, moveOpening, openingSegments, projectToWall,
+  measureObstacleClearance, obstacleWallClearances,
   removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
 
@@ -24,6 +25,27 @@ function rectangle() {
 function assertLength(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-6, 'Expected length ' + expected + ', got ' + actual);
 }
+
+test('wall clearances use the obstacle face and reposition it without resizing it', () => {
+  const { project, walls } = rectangle();
+  const bench = addObstacle(project, 'rect', { x: 0.6, y: 0.3 }, { x: 1.6, y: 0.7 });
+  const initial = obstacleWallClearances(project, bench);
+  assert.deepEqual(initial.map(gap => gap.direction), ['alto', 'sinistra']);
+  assertLength(initial[0].gap, 0.3);
+  assertLength(initial[1].gap, 0.6);
+  measureObstacleClearance(project, bench.id, walls[0].id, 0.4);
+  measureObstacleClearance(project, bench.id, walls[3].id, 0.2);
+  assertLength(bench.width, 1);
+  assertLength(bench.depth, 0.4);
+  const restored = validateProject(JSON.parse(JSON.stringify(project)));
+  const gaps = obstacleWallClearances(restored, restored.obstacles[0]);
+  assert.equal(gaps.every(gap => gap.measured), true);
+  assertLength(gaps.find(gap => gap.wallId === walls[0].id).gap, 0.4);
+  assertLength(gaps.find(gap => gap.wallId === walls[3].id).gap, 0.2);
+  assert.throws(() => measureObstacleClearance(project, bench.id, walls[0].id, 5), /oltre una parete/);
+  measureObstacleClearance(project, bench.id, walls[0].id, 0);
+  assertLength(bench.y, 0.2);
+});
 
 test('CAD tracking preserves the stroke axis, aligns another coordinate and prioritizes connected endpoints', () => {
   const { project } = rectangle();

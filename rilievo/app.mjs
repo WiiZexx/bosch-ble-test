@@ -1,6 +1,7 @@
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
   moveCorner, moveOpening, openingSegments,
+  measureObstacleClearance, obstacleWallClearances,
   removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
 import { createBoschConnection } from './ble.mjs';
@@ -137,10 +138,14 @@ function dimensionsOf(target, item) {
     if (item.kind === 'window') fields.push(values('sill', 'Davanzale da terra'));
     return fields;
   }
-  if (item.kind === 'circle') return [values('diameter', 'Diametro')];
-  if (item.kind === 'line') return [values('length', 'Lunghezza')];
-  if (item.kind === 'square') return [values('width', 'Lato')];
-  return [values('width', 'Larghezza'), values('depth', 'Profondità')];
+  const fields = item.kind === 'circle' ? [values('diameter', 'Diametro')] :
+    item.kind === 'line' ? [values('length', 'Lunghezza')] :
+      item.kind === 'square' ? [values('width', 'Lato')] : [values('width', 'Larghezza'), values('depth', 'Profondità')];
+  for (const gap of obstacleWallClearances(project, item)) {
+    fields.push({ field: 'gap:' + gap.wallId, label: 'Distanza · ' + gap.direction,
+      value: Math.max(0, gap.gap), measured: gap.measured });
+  }
+  return fields;
 }
 
 function render() {
@@ -159,7 +164,7 @@ function render() {
       detail = 'Trascina per spostare. Quotare una spalletta aggiorna la quota dell’altra.';
     } else {
       title = obstacleKinds[item.kind];
-      detail = 'Seleziona la dimensione da misurare.';
+      detail = 'Le quote esterne dimensionano l’ingombro. Le distanze interne lo posizionano rispetto alle pareti.';
     }
     for (const dimension of dimensionsOf(selection, item)) {
       const target = { ...selection, ...dimension, title };
@@ -172,7 +177,7 @@ function render() {
       value.textContent = Number.isFinite(dimension.value) ? formatMetres(dimension.value) : '—';
       button.append(field, value);
       if (dimension.measured) button.dataset.measured = 'true';
-      button.addEventListener('click', () => openQuote(target, target.kind === 'opening'));
+      button.addEventListener('click', () => openQuote(target, target.kind === 'opening' || target.field.startsWith('gap:')));
       list.append(button);
     }
   }
@@ -244,7 +249,7 @@ function updateArmButton() {
 }
 
 function applyQuote(value, laser) {
-  const allowsZero = quote && ['sill', 'before', 'after', 'offset'].includes(quote.field);
+  const allowsZero = quote && (['sill', 'before', 'after', 'offset'].includes(quote.field) || quote.field.startsWith('gap:'));
   if (!quote || !Number.isFinite(value) || value < 0 || (value === 0 && !allowsZero)) {
     throw new Error('Inserisci una misura valida in metri.');
   }
@@ -252,7 +257,9 @@ function applyQuote(value, laser) {
   commit(next => {
     if (kind === 'room') return setRoomHeight(next, value);
     if (kind === 'wall') return measureWall(next, id, value);
-    if (kind === 'obstacle') return measureObstacle(next, id, field, value);
+    if (kind === 'obstacle') {
+      return field.startsWith('gap:') ? measureObstacleClearance(next, id, field.slice(4), value) : measureObstacle(next, id, field, value);
+    }
     return measureOpening(next, id, field, value);
   }, label + ': ' + formatMetres(value) + (laser ? ' dal Bosch.' : '.'));
   if (kind !== 'room') selection = { kind, id };

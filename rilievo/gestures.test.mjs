@@ -134,6 +134,12 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.equal(element('quote-label').textContent, 'Profondità (m)');
   reading(0.625);
   assert.equal(plan().obstacles[0].depth, 0.625);
+  const distanceToWall = element('dimension-list').children.find(button =>
+    button.children[0]?.textContent === 'Distanza · alto');
+  distanceToWall.click();
+  reading(1);
+  assert.equal(plan().obstacles[0].wallClearances[0].value, 1);
+  assert.equal(plan().obstacles[0].depth, 0.625);
 
   tools.get('wall').click();
   pointer('pointerdown', 360, 330, 2, 'touch');
