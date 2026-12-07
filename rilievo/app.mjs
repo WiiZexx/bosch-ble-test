@@ -711,13 +711,17 @@ $('room-name').addEventListener('change', () => {
   save();
 });
 
+function exportFilename(extension) {
+  const safeName = projectName.replace(/[^\p{L}\p{N} _-]/gu, '_').trim() || 'rilievo';
+  return safeName + extension;
+}
+
 function download(contents, type, extension) {
   const blob = contents instanceof Blob ? contents : new Blob([contents], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  const safeName = projectName.replace(/[^\p{L}\p{N} _-]/gu, '_').trim() || 'rilievo';
-  link.download = safeName + extension;
+  link.download = exportFilename(extension);
   document.body.append(link);
   link.click();
   link.remove();
@@ -729,9 +733,28 @@ function closeProjectMenu(message) {
 }
 $('project-open').addEventListener('click', () => projectMenu.showModal());
 $('project-close').addEventListener('click', () => closeProjectMenu());
-$('export-project').addEventListener('click', () => {
-  download(JSON.stringify(envelope(), null, 2), 'application/json', '.rilievo.json');
-  closeProjectMenu('Copia del rilievo esportata.');
+$('export-project').addEventListener('click', async () => {
+  const extension = '.rilievo.json';
+  const type = 'application/json';
+  const contents = JSON.stringify(envelope());
+  const button = $('export-project');
+  button.disabled = true;
+  try {
+    if (typeof File === 'function' && navigator.share && navigator.canShare) {
+      const files = [new File([contents], exportFilename(extension), { type })];
+      if (navigator.canShare({ files })) {
+        await navigator.share({ files });
+        closeProjectMenu();
+        return;
+      }
+    }
+    download(contents, type, extension);
+    closeProjectMenu('Download della copia del rilievo avviato.');
+  } catch (error) {
+    if (error.name !== 'AbortError') announce('Salvataggio non riuscito. ' + error.message);
+  } finally {
+    button.disabled = false;
+  }
 });
 $('export-svg').addEventListener('click', () => {
   try {
@@ -764,7 +787,6 @@ $('import-file').addEventListener('change', async () => {
   input.value = '';
   if (!file) return;
   try {
-    if (file.size > 2 * 1024 * 1024) throw new Error('File troppo grande per un rilievo.');
     const imported = documentFrom(JSON.parse(await file.text()));
     undoStack.push(project);
     redoStack.length = 0;

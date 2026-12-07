@@ -188,4 +188,17 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.equal(JSON.parse(saved).project.height, null);
   element('quote-apply').click();
   assert.equal(JSON.parse(saved).project.height, 2.8);
+
+  let exportedFile;
+  navigator.canShare = ({ files }) => files.length === 1;
+  navigator.share = async ({ files }) => { [exportedFile] = files; };
+  element('export-project').click();
+  await tick();
+  assert.match(exportedFile.name, /\.rilievo\.json$/);
+  const beforeImport = JSON.parse(await exportedFile.text());
+  element('import-file').files = [exportedFile];
+  element('import-file').dispatchEvent(new Event('change'));
+  await tick();
+  assert.deepEqual(JSON.parse(saved), beforeImport);
+  assert.equal(element('app-status').textContent, 'Rilievo importato.');
 });
