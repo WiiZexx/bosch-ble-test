@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle,
   measureOpening, measureWall, moveCorner, moveOpening, openingSegments, projectToWall,
-  measureObstacleClearance, obstacleWallClearances,
+  measureObstacleClearance, obstacleWallClearances, doorSwingGeometry, setDoorSwing,
   removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
 
@@ -25,6 +25,24 @@ function rectangle() {
 function assertLength(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-6, 'Expected length ' + expected + ', got ' + actual);
 }
+
+test('all four door directions produce distinct symbols and survive a saved project', () => {
+  const { project, walls } = rectangle();
+  measureWall(project, walls[0].id, 4);
+  const door = addOpening(project, 'door', walls[0].id, { x: 2, y: 0 });
+  const symbols = new Set();
+  for (const hinge of ['start', 'end']) {
+    for (const swing of [-1, 1]) {
+      setDoorSwing(project, door.id, hinge, swing);
+      const restored = validateProject(JSON.parse(JSON.stringify(project))).openings[0];
+      assert.equal(restored.hinge, hinge);
+      assert.equal(restored.swing, swing);
+      const symbol = doorSwingGeometry({ x: 0, y: 0 }, { x: 1, y: 0 }, restored);
+      symbols.add([symbol.hinge.x, Math.round(symbol.opened.y)].join(','));
+    }
+  }
+  assert.equal(symbols.size, 4);
+});
 
 test('wall clearances use the obstacle face and reposition it without resizing it', () => {
   const { project, walls } = rectangle();

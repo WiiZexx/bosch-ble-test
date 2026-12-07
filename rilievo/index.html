@@ -31,6 +31,7 @@
           <small id="ble-last">—</small>
         </div>
         <button id="ble-connect" class="button primary" type="button">Connetti Bosch</button>
+        <button id="ble-reselect" class="button" type="button" aria-label="Riseleziona Bosch" hidden>Riseleziona</button>
         <button id="ble-sync" class="button" type="button" disabled>Attiva invio misure</button>
       </section>
     </header>
@@ -121,6 +122,7 @@
           <strong id="selection-label">Nessun elemento</strong>
           <p id="selection-detail">Tocca un elemento in pianta per quotarlo.</p>
           <div id="dimension-list" class="dimension-list"></div>
+          <button id="door-swing" class="button" type="button" aria-haspopup="dialog" hidden>Verso apertura</button>
         </section>
         <section class="view-panel" aria-label="Aiuti al disegno">
           <button id="toggle-ortho" class="button" type="button" aria-pressed="false">Orto</button>
@@ -165,6 +167,31 @@
     <div class="dialog-actions">
       <button id="quote-arm" class="button primary" type="button">Usa laser</button>
       <button id="quote-apply" class="button" type="button">Applica quota</button>
+    </div>
+  </dialog>
+
+  <dialog id="door-dialog" aria-labelledby="door-title">
+    <header class="dialog-heading">
+      <h2 id="door-title">Verso apertura</h2>
+      <button id="door-close" class="button" type="button">Chiudi</button>
+    </header>
+    <div class="door-options">
+      <button class="button" type="button" data-hinge="start" data-swing="1" aria-pressed="false">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><path d="M3 28h12m26 0h12M15 28v26M41 28a26 26 0 0 1-26 26" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Cerniera A · lato 1
+      </button>
+      <button class="button" type="button" data-hinge="end" data-swing="1" aria-pressed="false">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><path d="M3 28h12m26 0h12M41 28v26M15 28a26 26 0 0 0 26 26" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Cerniera B · lato 1
+      </button>
+      <button class="button" type="button" data-hinge="start" data-swing="-1" aria-pressed="false">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><path d="M3 28h12m26 0h12M15 28V2M41 28A26 26 0 0 0 15 2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Cerniera A · lato 2
+      </button>
+      <button class="button" type="button" data-hinge="end" data-swing="-1" aria-pressed="false">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><path d="M3 28h12m26 0h12M41 28V2M15 28A26 26 0 0 1 41 2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Cerniera B · lato 2
+      </button>
     </div>
   </dialog>
 

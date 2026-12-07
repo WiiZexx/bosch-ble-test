@@ -6,6 +6,41 @@ const devicePreferenceKey = 'borin-rilievo-bosch-device';
 const recoveryDelays = [0, 500, 1400, 3000, 5000];
 const connectionTimeout = 8000;
 
+class BluetoothTimeout extends Error {
+  constructor() {
+    super('Il Bosch non ha risposto in tempo.');
+  }
+}
+
+function waitForBluetooth(operation, signal, timeout = connectionTimeout) {
+  let cleanup;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new Error('Connessione annullata.'));
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timer = timeout && setTimeout(() => reject(new BluetoothTimeout()), timeout);
+    cleanup = () => {
+      if (timer) clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    };
+    Promise.resolve(operation()).then(resolve, reject);
+  }).finally(() => {
+    cleanup?.();
+  });
+}
+
+function disconnectGatt(device, connecting = false) {
+  if (!device?.gatt || (!connecting && !device.gatt.connected)) return;
+  try {
+    device.gatt.disconnect();
+  } catch {
+    // The browser may already have discarded the native GATT connection.
+  }
+}
+
 export function decodeBoschDistance(value) {
   // The lower two mode bits describe the reference edge.
   if (!value || value.byteLength !== 20 || value.getUint8(0) !== 0xc0 ||
@@ -28,13 +63,13 @@ export function createBoschConnection({
     ? { phase: 'idle', message: 'Bosch scollegato.', deviceName: '' }
     : { phase: 'unavailable', message: 'Per usare il laser su iPad, apri questa pagina HTTPS in Bluefy.', deviceName: '' };
   let activeSession = null;
-  let openingConnection = false;
   let preferredDevice = null;
   let recovery = null;
   let suspended = false;
   let adapterWentOff = false;
   let useChooserNext = false;
   let started = false;
+  let userAction = 0;
 
   function report(phase, message) {
     state = { phase, message, deviceName: activeSession?.deviceName || '' };
@@ -42,22 +77,25 @@ export function createBoschConnection({
   }
 
   function closeSession(session) {
+    if (activeSession !== session) return;
     activeSession = null;
+    session.controller.abort();
     session.characteristic?.removeEventListener('characteristicvaluechanged', session.onValue);
     session.device?.removeEventListener('gattserverdisconnected', session.onDisconnect);
-    if (session.device?.gatt?.connected) session.device.gatt.disconnect();
+    disconnectGatt(session.device, session.connectingGatt);
   }
 
   function stopRecovery() {
     if (recovery && recovery.timer !== null) clearTimeout(recovery.timer);
+    recovery?.controller.abort();
     recovery = null;
   }
 
-  async function previouslyAuthorizedDevice() {
+  async function previouslyAuthorizedDevice(signal) {
     if (typeof bluetooth.getDevices !== 'function') return null;
     let devices;
     try {
-      devices = await bluetooth.getDevices();
+      devices = await waitForBluetooth(() => bluetooth.getDevices(), signal);
     } catch {
       // Some browsers expose the API without implementing persistent permissions.
       return null;
@@ -79,7 +117,7 @@ export function createBoschConnection({
   }
 
   function scheduleRecovery() {
-    if (!recovery || recovery.running || recovery.timer !== null || openingConnection) return;
+    if (!recovery || recovery.running || recovery.timer !== null || activeSession || adapterWentOff) return;
     if (document?.visibilityState === 'hidden') return;
     const cycle = recovery;
     const delay = recoveryDelays[Math.min(cycle.attempts, recoveryDelays.length - 1)];
@@ -87,15 +125,19 @@ export function createBoschConnection({
   }
 
   function beginRecovery() {
-    if (!supported || suspended || recovery || activeSession || document?.visibilityState === 'hidden') return;
+    if (!supported || suspended || adapterWentOff || recovery || activeSession ||
+        document?.visibilityState === 'hidden') return;
     if (!preferredDevice && typeof bluetooth.getDevices !== 'function') return;
-    recovery = { attempts: 0, timer: null, running: false, device: preferredDevice };
+    recovery = { attempts: 0, timer: null, running: false, device: preferredDevice, controller: new AbortController() };
     scheduleRecovery();
   }
 
   function wakeRecovery() {
     if (document?.visibilityState === 'hidden') return;
-    if (recovery && !recovery.running && !openingConnection) {
+    if (activeSession?.gattReady && activeSession.device.gatt.connected === false) {
+      activeSession.onDisconnect();
+    }
+    if (recovery && !recovery.running && !activeSession) {
       if (recovery.timer !== null) clearTimeout(recovery.timer);
       recovery.timer = null;
       recovery.attempts = 0;
@@ -108,10 +150,12 @@ export function createBoschConnection({
   async function recover(cycle) {
     if (recovery !== cycle) return;
     cycle.timer = null;
-    if (document?.visibilityState === 'hidden') return;
+    if (adapterWentOff || document?.visibilityState === 'hidden') return;
     cycle.running = true;
     try {
-      cycle.device ||= await previouslyAuthorizedDevice();
+      if (!cycle.device || cycle.attempts === recoveryDelays.length) {
+        cycle.device = await previouslyAuthorizedDevice(cycle.controller.signal) || cycle.device;
+      }
       if (recovery !== cycle) return;
       if (!cycle.device) {
         stopRecovery();
@@ -124,7 +168,7 @@ export function createBoschConnection({
       if (activeSession) {
         stopRecovery();
       } else {
-        report('reconnecting', 'In attesa del Bosch. Riaccendilo e lascia aperta la pagina.');
+        report('reconnecting', 'In attesa del Bosch. Tocca Riseleziona per cercarlo di nuovo.');
       }
     } finally {
       cycle.running = false;
@@ -133,34 +177,35 @@ export function createBoschConnection({
   }
 
   async function connectGatt(session, device) {
-    let timer;
-    const pending = device.gatt.connect().then(server => {
-      if (activeSession !== session && activeSession?.device !== device && device.gatt.connected) {
-        device.gatt.disconnect();
-      }
-      return server;
-    });
+    session.connectingGatt = true;
     try {
-      return await Promise.race([pending, new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Il Bosch non ha risposto in tempo.')), connectionTimeout);
-      })]);
+      return await waitForBluetooth(async () => {
+        const server = await device.gatt.connect();
+        const currentDevice = activeSession?.device;
+        const sameDevice = currentDevice === device || (device.id && currentDevice?.id === device.id);
+        if (activeSession !== session && !sameDevice) disconnectGatt(device);
+        return server;
+      }, session.controller.signal);
     } finally {
-      clearTimeout(timer);
+      if (activeSession === session && session.device.gatt.connected) session.connectingGatt = false;
     }
   }
 
-  async function openConnection(getDevice, manual, knownDevice = false) {
+  async function openConnection(getDevice, manual, choosing = false) {
     const session = {
       device: null,
       deviceName: '',
       characteristic: null,
-      onDisconnect() {
+      controller: new AbortController(),
+      choosing,
+      connectingGatt: false,
+      gattReady: false,
+      onDisconnect(message = 'Bosch scollegato.') {
         if (activeSession !== session) return;
         closeSession(session);
         beginRecovery();
-        report(recovery ? 'reconnecting' : 'disconnected', recovery
-          ? 'Bosch scollegato. Riconnessione in corso…'
-          : 'Il Bosch si è disconnesso.');
+        const detail = typeof message === 'string' ? message : 'Bosch scollegato.';
+        report(recovery ? 'reconnecting' : 'disconnected', recovery ? detail + ' Riconnessione in corso…' : detail);
       },
       onValue(event) {
         if (activeSession !== session || state.phase !== 'listening') return;
@@ -169,14 +214,15 @@ export function createBoschConnection({
       }
     };
     activeSession = session;
-    openingConnection = true;
     let step = 'Ricerca Bluetooth';
     const phase = manual ? 'connecting' : 'reconnecting';
-    report(phase, manual && !knownDevice ? 'Seleziona il Bosch nell’elenco dei dispositivi.' : 'Riconnessione al Bosch in corso…');
+    report(phase, choosing ? 'Seleziona il Bosch nell’elenco dei dispositivi.' : 'Connessione al Bosch in corso…');
 
     try {
-      const device = await getDevice();
+      const { signal } = session.controller;
+      const device = await waitForBluetooth(getDevice, signal, choosing ? 0 : connectionTimeout);
       if (activeSession !== session) return false;
+      session.choosing = false;
       session.device = device;
       session.deviceName = device.name || 'Bosch BLE';
       device.addEventListener('gattserverdisconnected', session.onDisconnect);
@@ -185,17 +231,18 @@ export function createBoschConnection({
       report(phase, 'Connessione a ' + session.deviceName + '…');
       const server = await connectGatt(session, device);
       if (activeSession !== session) return false;
+      session.gattReady = true;
       step = 'Ricerca del servizio Bosch';
-      const service = await server.getPrimaryService(serviceUuid);
+      const service = await waitForBluetooth(() => server.getPrimaryService(serviceUuid), signal);
       if (activeSession !== session) return false;
       step = 'Ricerca della caratteristica Bosch';
-      const characteristic = await service.getCharacteristic(characteristicUuid);
+      const characteristic = await waitForBluetooth(() => service.getCharacteristic(characteristicUuid), signal);
       if (activeSession !== session) return false;
       session.characteristic = characteristic;
       characteristic.addEventListener('characteristicvaluechanged', session.onValue);
 
       step = 'Attivazione delle indicazioni';
-      await characteristic.startNotifications();
+      await waitForBluetooth(() => characteristic.startNotifications(), signal);
       if (activeSession !== session) return false;
       preferredDevice = device;
       if (device.id) {
@@ -214,12 +261,11 @@ export function createBoschConnection({
           const message = error?.name === 'NotFoundError' && !session.device
             ? 'Nessun Bosch selezionato.'
             : step + ' · ' + (error?.message || String(error));
-          report('idle', message);
+          report('idle', message + (error instanceof BluetoothTimeout ? ' Puoi selezionarlo di nuovo.' : ''));
         }
       }
       return false;
     } finally {
-      openingConnection = false;
       scheduleRecovery();
     }
   }
@@ -229,20 +275,27 @@ export function createBoschConnection({
     report('enabling', 'Attivazione dell’invio automatico…');
 
     try {
-      if (typeof characteristic.writeValueWithResponse === 'function') {
-        await characteristic.writeValueWithResponse(autoSyncEnable);
-      } else {
-        await characteristic.writeValue(autoSyncEnable);
-      }
+      await waitForBluetooth(() => typeof characteristic.writeValueWithResponse === 'function'
+        ? characteristic.writeValueWithResponse(autoSyncEnable)
+        : characteristic.writeValue(autoSyncEnable), session.controller.signal);
       if (activeSession !== session) return false;
       report('listening', 'Bosch pronto a inviare le misure.');
       return true;
     } catch (error) {
-      if (activeSession === session) {
+      if (error instanceof BluetoothTimeout) {
+        session.onDisconnect('Il Bosch non ha confermato l’invio automatico.');
+      } else if (activeSession === session) {
         report('ready', 'Invio automatico · ' + (error?.message || String(error)));
       }
       return false;
     }
+  }
+
+  function chooseDevice() {
+    return openConnection(() => bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [serviceUuid]
+    }), true, true);
   }
 
   return {
@@ -254,7 +307,10 @@ export function createBoschConnection({
       bluetooth.addEventListener?.('availabilitychanged', event => {
         if (event.value === false) {
           adapterWentOff = true;
-          if (activeSession?.characteristic) activeSession.onDisconnect();
+          stopRecovery();
+          if (activeSession && !activeSession.choosing) {
+            activeSession.onDisconnect('Bluetooth spento. Riattivalo per riconnettere il Bosch.');
+          }
           return;
         }
         if (event.value === true) {
@@ -269,21 +325,31 @@ export function createBoschConnection({
       beginRecovery();
     },
     connect() {
-      if (!supported || activeSession || openingConnection) return Promise.resolve(false);
+      if (!supported || activeSession) return Promise.resolve(false);
+      const action = ++userAction;
       stopRecovery();
       suspended = false;
       if (preferredDevice && !useChooserNext) {
-        return openConnection(() => preferredDevice, true, true).then(connected => {
-          useChooserNext = !connected;
-          if (!connected && !suspended) beginRecovery();
+        return openConnection(() => preferredDevice, true).then(connected => {
+          if (!connected && !activeSession && action === userAction) {
+            useChooserNext = true;
+            beginRecovery();
+          }
           return connected;
         });
       }
       useChooserNext = false;
-      return openConnection(() => bluetooth.requestDevice({
-        acceptAllDevices: true,
-        optionalServices: [serviceUuid]
-      }), true);
+      return chooseDevice();
+    },
+    reselect() {
+      if (!supported) return Promise.resolve(false);
+      userAction += 1;
+      stopRecovery();
+      suspended = false;
+      useChooserNext = false;
+      if (activeSession) closeSession(activeSession);
+      // Enter the browser's chooser in the same gesture, without awaiting GATT cleanup.
+      return chooseDevice();
     },
     enableSync() {
       return activeSession && state.phase === 'ready'
@@ -291,6 +357,7 @@ export function createBoschConnection({
         : Promise.resolve(false);
     },
     disconnect() {
+      userAction += 1;
       suspended = true;
       adapterWentOff = false;
       stopRecovery();

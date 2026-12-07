@@ -1,4 +1,4 @@
-import { getWallPoints, openingSegments, roomArea } from './geometry.mjs';
+import { doorSwingGeometry, getWallPoints, openingSegments, roomArea } from './geometry.mjs';
 import { technicalDimensions } from './plan-view.mjs';
 
 const utf8 = new TextEncoder();
@@ -73,13 +73,11 @@ function makeScene(project) {
         line('APERTURE', plus(near, normal, jamb / 2), plus(far, normal, jamb / 2));
         line('APERTURE', plus(near, normal, -jamb / 2), plus(far, normal, -jamb / 2));
       } else {
-        // The plan uses the same standard hinge side for each door preset.
-        const swing = plus(near, normal, opening.width);
-        line('APERTURE', near, swing);
-        let last = far;
+        const door = doorSwingGeometry(near, far, opening);
+        line('APERTURE', door.hinge, door.opened);
+        let last = door.closed;
         for (let step = 1; step <= 16; step += 1) {
-          const angle = step * Math.PI / 32;
-          const next = plus(plus(near, direction, opening.width * Math.cos(angle)), normal, opening.width * Math.sin(angle));
+          const next = door.at(step / 16);
           line('APERTURE', last, next);
           last = next;
         }

@@ -22,11 +22,14 @@ function fakeBosch({ authorized = true, legacy = false } = {}) {
   const device = Object.assign(new EventTarget(), { id: 'testing', name: 'Bosch PLR50C' });
   const characteristic = new EventTarget();
   const facts = { chooser: 0, connect: 0, subscribed: 0, writes: [], reachable: true, rejectWrite: false };
-  characteristic.startNotifications = async () => ++facts.subscribed;
+  const pending = () => new Promise(() => {});
+  characteristic.startNotifications = async () =>
+    facts.stalledStage === 'indications' ? pending() : ++facts.subscribed;
   characteristic[legacy ? 'writeValue' : 'writeValueWithResponse'] = async payload => {
     assert(facts.subscribed > 0);
     assert.equal(device.gatt.connected, true);
     facts.writes.push(Array.from(payload));
+    if (facts.stalledStage === 'write') return pending();
     if (facts.rejectWrite) throw Error('write rejected');
   };
   device.gatt = {
@@ -41,10 +44,11 @@ function fakeBosch({ authorized = true, legacy = false } = {}) {
     disconnect() { this.connected = false; },
     async getPrimaryService(uuid) {
       assert.equal(uuid, serviceUuid);
+      if (facts.stalledStage === 'service') return pending();
       return {
         async getCharacteristic(uuid) {
           assert.equal(uuid, characteristicUuid);
-          return characteristic;
+          return facts.stalledStage === 'characteristic' ? pending() : characteristic;
         }
       };
     }
@@ -194,4 +198,102 @@ test('AutoSync rejection keeps the channel open for manual retry', async () => {
   assert.equal(bosch.state.phase, 'listening');
   assert.equal(facts.connect, 1);
   assert.deepEqual(facts.writes, [verifiedPayload, verifiedPayload]);
+});
+
+test('reselection opens its chooser immediately even during a stalled automatic connection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { bluetooth, document, device, facts } = fakeBosch();
+  const bosch = createBoschConnection({ bluetooth, document, secureContext: true });
+  const connectNormally = device.gatt.connect;
+  let releaseOldConnection;
+  device.gatt.connect = () => new Promise(resolve => {
+    releaseOldConnection = () => {
+      device.gatt.connected = true;
+      resolve(device.gatt);
+    };
+  });
+  bosch.start();
+  await advance(t, 0);
+  assert.equal(bosch.state.phase, 'reconnecting');
+  assert.equal(typeof releaseOldConnection, 'function');
+
+  device.gatt.connect = connectNormally;
+  const selection = bosch.reselect();
+  assert.equal(facts.chooser, 1);
+  assert.equal(await selection, true);
+  releaseOldConnection();
+  await advance(t, 15000);
+  assert.equal(bosch.state.phase, 'listening');
+  assert.equal(device.gatt.connected, true);
+  assert.deepEqual(facts.writes, [verifiedPayload]);
+});
+
+test('a late chooser result cannot replace the newer selected Bosch', async () => {
+  const { bluetooth, document, device, facts } = fakeBosch({ authorized: false });
+  const bosch = createBoschConnection({ bluetooth, document, secureContext: true });
+  const request = bluetooth.requestDevice;
+  let releaseOldChoice;
+  bluetooth.requestDevice = () => new Promise(resolve => { releaseOldChoice = resolve; });
+  const first = bosch.connect();
+  bluetooth.requestDevice = request;
+  const second = bosch.reselect();
+  assert.equal(facts.chooser, 1);
+  assert.equal(await second, true);
+  assert.equal(await first, false);
+  releaseOldChoice(device);
+  assert.equal(facts.connect, 1);
+  assert.deepEqual(facts.writes, [verifiedPayload]);
+});
+
+test('service, characteristic and indications time out and release the chooser', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const stage of ['service', 'characteristic', 'indications']) {
+    const { bluetooth, document, facts } = fakeBosch({ authorized: false });
+    const bosch = createBoschConnection({ bluetooth, document, secureContext: true });
+    facts.stalledStage = stage;
+    const first = bosch.connect();
+    await advance(t, 0);
+    await advance(t, 8000);
+    assert.equal(await first, false, stage);
+    assert.equal(bosch.state.phase, 'idle', stage);
+    assert.match(bosch.state.message, /non ha risposto in tempo/, stage);
+    facts.stalledStage = '';
+    assert.equal(await bosch.reselect(), true, stage);
+    assert.equal(bosch.state.phase, 'listening', stage);
+    assert.deepEqual(facts.writes, [verifiedPayload], stage);
+  }
+});
+
+test('a stalled AutoSync releases the old channel before retrying', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { bluetooth, document, device, facts } = fakeBosch({ authorized: false });
+  const bosch = createBoschConnection({ bluetooth, document, secureContext: true });
+  facts.stalledStage = 'write';
+  const first = bosch.connect();
+  await advance(t, 0);
+  assert.equal(bosch.state.phase, 'enabling');
+  await advance(t, 8000);
+  assert.equal(await first, false);
+  assert.equal(device.gatt.connected, false);
+  assert.equal(bosch.state.phase, 'reconnecting');
+  facts.stalledStage = '';
+  await advance(t, 0);
+  assert.equal(bosch.state.phase, 'listening');
+  assert.equal(facts.chooser, 1);
+  assert.deepEqual(facts.writes, [verifiedPayload, verifiedPayload]);
+});
+
+test('foregrounding detects a disconnected GATT even without a disconnect notification', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { bluetooth, document, device, facts } = fakeBosch({ authorized: false });
+  const bosch = createBoschConnection({ bluetooth, document, secureContext: true });
+  bosch.start();
+  await bosch.connect();
+  device.gatt.connected = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(bosch.state.phase, 'reconnecting');
+  await advance(t, 0);
+  assert.equal(bosch.state.phase, 'listening');
+  assert.equal(facts.connect, 2);
+  assert.equal(facts.chooser, 1);
 });

@@ -1,4 +1,4 @@
-import { getWallPoints, obstacleWallClearances, openingSegments, projectToWall, wallLength } from './geometry.mjs';
+import { doorSwingGeometry, getWallPoints, obstacleWallClearances, openingSegments, projectToWall, wallLength } from './geometry.mjs';
 
 const metres = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 5 });
 export const formatMetres = value => metres.format(value) + ' m';
@@ -150,15 +150,12 @@ export function hitPlan(project, point, tolerance) {
       return { kind: 'opening', id: opening.id };
     }
     if (opening.kind !== 'door') continue;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const leaf = { x: a.x - dy, y: a.y + dx };
-    const span = Math.hypot(dx, dy);
-    const radialX = point.x - a.x;
-    const radialY = point.y - a.y;
-    const onArc = radialX * dx + radialY * dy >= 0 && radialY * dx - radialX * dy >= 0 &&
-      Math.abs(Math.hypot(radialX, radialY) - span) <= tolerance;
-    if (onArc || segmentDistance(point, a, leaf) <= tolerance) return { kind: 'opening', id: opening.id };
+    const door = doorSwingGeometry(a, b, opening);
+    const radial = { x: point.x - door.hinge.x, y: point.y - door.hinge.y };
+    const inSwing = [door.closed, door.opened].every(end =>
+      radial.x * (end.x - door.hinge.x) + radial.y * (end.y - door.hinge.y) >= 0);
+    const onArc = inSwing && Math.abs(Math.hypot(radial.x, radial.y) - door.radius) <= tolerance;
+    if (onArc || segmentDistance(point, door.hinge, door.opened) <= tolerance) return { kind: 'opening', id: opening.id };
   }
   for (const item of [...project.obstacles].reverse()) {
     if (item.kind === 'line') continue;
@@ -292,10 +289,10 @@ export function createPlanView(canvas, projectForView) {
             { x: b.x + perpendicular.x * offset, y: b.y + perpendicular.y * offset }, color, 1.8);
         }
       } else {
-        const swung = { x: a.x + perpendicular.x * span, y: a.y + perpendicular.y * span };
-        segment(a, swung, color, 2);
+        const door = doorSwingGeometry(a, b, opening);
+        segment(door.hinge, door.opened, color, 2);
         ctx.beginPath();
-        ctx.arc(a.x, a.y, span, Math.atan2(dy, dx), Math.atan2(dy, dx) + Math.PI / 2);
+        ctx.arc(door.hinge.x, door.hinge.y, door.radius, door.angle, door.angle + door.turn, door.turn < 0);
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.4;
         ctx.stroke();
@@ -509,7 +506,13 @@ export function projectSvg(project) {
   for (const opening of project.openings) {
     const [a, b] = openingPoints(project, opening);
     walls.push(segment(a, b, '#ffffff').replace('0.025', '0.075'));
-    walls.push(segment(a, b, '#1563a9', opening.kind === 'door' ? 'stroke-dasharray=".1 .06"' : ''));
+    if (opening.kind === 'door') {
+      const door = doorSwingGeometry(a, b, opening);
+      walls.push(segment(door.hinge, door.opened, '#1563a9'));
+      walls.push(`<path d="M ${n(door.closed.x)} ${n(door.closed.y)} A ${n(door.radius)} ${n(door.radius)} 0 0 ${Number(door.turn > 0)} ${n(door.opened.x)} ${n(door.opened.y)}" stroke="#1563a9" ${stroke}/>`);
+    } else {
+      walls.push(segment(a, b, '#1563a9'));
+    }
   }
   for (const obstacle of project.obstacles) {
     if (obstacle.kind === 'line') walls.push(segment(obstacle, lineEnd(obstacle), '#1563a9'));

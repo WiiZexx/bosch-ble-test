@@ -21,6 +21,9 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   const tools = new Map([...html.matchAll(/\bdata-tool="([^"]+)"/g)].map(([, tool]) =>
     [tool, Object.assign(new Element(), { dataset: { tool } })]));
   const element = id => elements.get(id);
+  const doorOptions = [...html.matchAll(/data-hinge="([^"]+)" data-swing="([^"]+)"/g)].map(([, hinge, swing]) =>
+    Object.assign(new Element(), { dataset: { hinge, swing } }));
+  element('door-dialog').querySelectorAll = () => doorOptions;
   const characteristic = new Element();
   const device = Object.assign(new Element(), { name: 'Bosch PLR 50 C' });
   let writes = 0;
@@ -105,6 +108,15 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   element('dimension-list').children[0].click();
   reading(1);
   assert.equal(plan().openings[0].width, 1);
+  element('door-swing').click();
+  assert.equal(element('door-dialog').open, true);
+  doorOptions[3].click();
+  assert.equal(plan().openings[0].hinge, 'end');
+  assert.equal(plan().openings[0].swing, -1);
+  element('dimension-list').children[1].click();
+  assert.equal(element('quote-label').textContent, 'Altezza porta (m)');
+  reading(2.125);
+  assert.equal(plan().openings[0].height, 2.125);
   const originalOffset = plan().openings[0].offset;
   pointer('pointerdown', 500, 180, 2, 'touch');
   pointer('pointermove', 550, 180, 2, 'touch');
@@ -140,6 +152,12 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   reading(1);
   assert.equal(plan().obstacles[0].wallClearances[0].value, 1);
   assert.equal(plan().obstacles[0].depth, 0.625);
+  const positionBeforeDrag = plan().obstacles[0].x;
+  pointer('pointerdown', 475, 298, 2, 'touch');
+  pointer('pointermove', 510, 298, 2, 'touch');
+  pointer('pointerup', 510, 298, 2, 'touch');
+  assert.ok(plan().obstacles[0].x > positionBeforeDrag);
+  assert.equal(plan().obstacles[0].wallClearances[0].value, 1);
 
   tools.get('wall').click();
   pointer('pointerdown', 360, 330, 2, 'touch');

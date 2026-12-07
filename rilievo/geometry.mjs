@@ -3,7 +3,7 @@ const MIN_SIZE = 0.0001;
 const MAX_COORDINATE = 1e6;
 const ALIGNMENT_ANGLE = Math.tan(6 * Math.PI / 180);
 const openingPresets = {
-  door: { width: 0.9, height: 2.1, sill: 0 },
+  door: { width: 0.9, height: 2.1, sill: 0, hinge: 'start', swing: 1 },
   window: { width: 1.2, height: 1.2, sill: 0.9 }
 };
 const obstacleFields = {
@@ -465,6 +465,22 @@ export function measureObstacle(project, id, field, value) {
   return obstacle;
 }
 
+export function moveObstacle(project, id, point) {
+  assertPoint(point);
+  const item = findEntity(project.obstacles, id, 'Ingombro');
+  const next = { ...item, x: point.x, y: point.y };
+  if (item.wallClearances) {
+    item.wallClearances = item.wallClearances.filter(entry => {
+      const wall = project.walls.find(candidate => candidate.id === entry.wallId);
+      const gap = wall && obstacleWallGap(project, next, wall);
+      return gap?.measured ?? false;
+    });
+  }
+  item.x = point.x;
+  item.y = point.y;
+  return item;
+}
+
 function obstacleWallGap(project, item, wall) {
   const { a, b } = getWallPoints(project, wall);
   const span = distance(a, b);
@@ -595,6 +611,30 @@ export function moveOpening(project, id, point) {
   delete opening.measured.offset;
   refreshOpeningSegments(project, snapshots);
   return opening;
+}
+
+export function setDoorSwing(project, id, hinge, swing) {
+  const opening = findEntity(project.openings, id, 'Apertura');
+  if (opening.kind !== 'door' || !['start', 'end'].includes(hinge) || ![-1, 1].includes(swing)) {
+    throw new Error('Direzione di apertura non valida.');
+  }
+  opening.hinge = hinge;
+  opening.swing = swing;
+  return opening;
+}
+
+export function doorSwingGeometry(start, end, opening) {
+  const reversed = opening.hinge === 'end';
+  const hinge = reversed ? end : start;
+  const closed = reversed ? start : end;
+  const angle = Math.atan2(closed.y - hinge.y, closed.x - hinge.x);
+  const turn = (opening.swing === -1 ? -1 : 1) * (reversed ? -1 : 1) * Math.PI / 2;
+  const radius = distance(hinge, closed);
+  const at = progress => ({
+    x: hinge.x + radius * Math.cos(angle + turn * progress),
+    y: hinge.y + radius * Math.sin(angle + turn * progress)
+  });
+  return { hinge, closed, opened: at(1), angle, turn, radius, at };
 }
 
 export function measureOpening(project, id, field, value) {
@@ -796,6 +836,10 @@ export function validateProject(raw) {
     for (const field of openingFields) {
       assertSize(item[field], field === 'sill' || field === 'offset');
       opening[field] = item[field];
+    }
+    if (item.kind === 'door') {
+      opening.hinge = item.hinge === 'end' ? 'end' : 'start';
+      opening.swing = item.swing === -1 ? -1 : 1;
     }
     if (!openingFits(opening, distance(verticesById.get(wall.a), verticesById.get(wall.b)), project.openings)) {
       throw new Error('Il file contiene un’apertura fuori dalla parete o sovrapposta.');

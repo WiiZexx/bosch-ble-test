@@ -1,6 +1,6 @@
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
-  moveCorner, moveOpening, openingSegments,
+  moveCorner, moveObstacle, moveOpening, openingSegments, setDoorSwing,
   measureObstacleClearance, obstacleWallClearances,
   removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
@@ -16,6 +16,8 @@ const quoteKeypad = $('quote-keypad');
 const keypadToggle = $('quote-keypad-toggle');
 const useTouchKeypad = window.matchMedia?.('(any-pointer: coarse)').matches ?? false;
 const projectMenu = $('project-menu');
+const doorDialog = $('door-dialog');
+const doorOptions = [...doorDialog.querySelectorAll('[data-hinge]')];
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
   select: 'Tocca una quota per modificarla. Trascina un’apertura o un punto d’angolo per spostarlo.',
@@ -46,6 +48,7 @@ let quote = null;
 let armed = false;
 let replaceQuoteDigits = false;
 let phase = 'idle';
+let connectionWasAttempted = false;
 let restoreMessage = '';
 
 function documentFrom(data) {
@@ -129,7 +132,7 @@ function dimensionsOf(target, item) {
   if (target.kind === 'opening') {
     const segments = openingSegments(project, item.id);
     const fields = [
-      values('width', 'Larghezza'), values('height', 'Altezza'),
+      values('width', 'Larghezza'), values('height', item.kind === 'door' ? 'Altezza porta' : 'Altezza'),
       { field: 'before', label: 'Spalletta iniziale', value: segments.before, measured: Boolean(item.measured?.before) },
       { field: 'after', label: 'Spalletta finale', value: segments.after, measured: Boolean(item.measured?.after) },
       { field: 'wall', label: 'Muro totale', value: segments.wall, measured: true },
@@ -164,7 +167,7 @@ function render() {
       detail = 'Trascina per spostare. Quotare una spalletta aggiorna la quota dell’altra.';
     } else {
       title = obstacleKinds[item.kind];
-      detail = 'Le quote esterne dimensionano l’ingombro. Le distanze interne lo posizionano rispetto alle pareti.';
+      detail = 'Trascina per spostare. Tocca una quota per dimensionarlo o posizionarlo.';
     }
     for (const dimension of dimensionsOf(selection, item)) {
       const target = { ...selection, ...dimension, title };
@@ -183,6 +186,7 @@ function render() {
   }
   $('selection-label').textContent = title;
   $('selection-detail').textContent = detail;
+  $('door-swing').hidden = !(selection?.kind === 'opening' && item?.kind === 'door');
   $('delete-selection').disabled = !item;
   $('room-height').textContent = project.height === null ? 'H stanza  —' : 'H stanza  ' + formatMetres(project.height);
   const area = roomArea(project);
@@ -270,12 +274,14 @@ function applyQuote(value, laser) {
 
 function updateBluetooth(state) {
   phase = state.phase;
+  if (phase !== 'idle' && phase !== 'unavailable') connectionWasAttempted = true;
   $('ble-status').textContent = state.message;
   $('ble-connect').disabled = ['unavailable', 'connecting'].includes(phase);
   $('ble-connect').textContent = phase === 'reconnecting' ? 'Pausa ricerca' :
     ['ready', 'enabling', 'listening'].includes(phase) ? 'Disconnetti' : 'Connetti Bosch';
   $('ble-sync').hidden = phase !== 'ready';
   $('ble-sync').disabled = phase !== 'ready';
+  $('ble-reselect').hidden = phase === 'unavailable' || !connectionWasAttempted;
   if (armed && phase !== 'listening') {
     armed = false;
     $('quote-status').textContent = 'Attesa interrotta. Riconnetti il laser oppure applica una quota manuale.';
@@ -306,6 +312,25 @@ $('ble-connect').addEventListener('click', () => {
   else bosch.connect();
 });
 $('ble-sync').addEventListener('click', () => bosch.enableSync());
+$('ble-reselect').addEventListener('click', () => bosch.reselect());
+$('door-swing').addEventListener('click', () => {
+  const door = itemFor(selection);
+  if (selection?.kind !== 'opening' || door?.kind !== 'door') return;
+  for (const option of doorOptions) {
+    const active = option.dataset.hinge === (door.hinge ?? 'start') && Number(option.dataset.swing) === (door.swing ?? 1);
+    option.setAttribute('aria-pressed', String(active));
+  }
+  doorDialog.showModal();
+});
+$('door-close').addEventListener('click', () => doorDialog.close());
+for (const option of doorOptions) {
+  option.addEventListener('click', () => {
+    if (selection?.kind !== 'opening') return;
+    commit(next => setDoorSwing(next, selection.id, option.dataset.hinge, Number(option.dataset.swing)), 'Verso di apertura aggiornato.');
+    doorDialog.close();
+    render();
+  });
+}
 $('room-height').addEventListener('click', () => openQuote({
   kind: 'room', field: 'height', title: 'Altezza stanza', label: 'Altezza', value: project.height
 }));
@@ -374,6 +399,10 @@ function editTarget(screen) {
   const corner = project.vertices.find(vertex => separation(screen, view.toScreen(vertex)) <= 12);
   if (corner) return { kind: 'corner', id: corner.id, offset: { x: corner.x - position.x, y: corner.y - position.y } };
   const picked = hitPlan(project, position, tolerance());
+  if (picked?.kind === 'obstacle') {
+    const item = itemFor(picked);
+    return { ...picked, offset: { x: item.x - position.x, y: item.y - position.y } };
+  }
   if (picked?.kind !== 'opening') return null;
   const opening = itemFor(picked);
   const { a, b } = getWallPoints(project, opening.wallId);
@@ -385,6 +414,7 @@ function moveEditedItem(next, edit, screen) {
   const world = view.toWorld(screen);
   const point = { x: world.x + edit.offset.x, y: world.y + edit.offset.y };
   if (edit.kind === 'opening') return moveOpening(next, edit.id, point);
+  if (edit.kind === 'obstacle') return moveObstacle(next, edit.id, point);
   return moveCorner(next, edit.id, point, tolerance(), { orthogonal: settings.ortho });
 }
 
@@ -456,7 +486,7 @@ canvas.addEventListener('pointermove', event => {
   } else if (gesture?.id === event.pointerId) {
     if (gesture.mode === 'select' && separation(point, gesture.origin) >= 8) {
       gesture.mode = gesture.edit ? 'edit' : 'pan';
-      if (gesture.edit?.kind === 'opening') selection = { kind: 'opening', id: gesture.edit.id };
+      if (['opening', 'obstacle'].includes(gesture.edit?.kind)) selection = { kind: gesture.edit.kind, id: gesture.edit.id };
     }
     if (gesture.mode === 'pan') view.pan(point.x - gesture.previous.x, point.y - gesture.previous.y);
     if (gesture.mode === 'edit') {
@@ -549,7 +579,8 @@ function finishPointer(event, cancelled) {
     if (!cancelled && ended.mode === 'place' && separation(screen, ended.origin) < 14) placeOpening(screen);
     if (!cancelled && ended.mode === 'edit') {
       commit(next => moveEditedItem(next, ended.edit, screen),
-        ended.edit.kind === 'opening' ? 'Apertura spostata.' : 'Angolo spostato.');
+        ended.edit.kind === 'opening' ? 'Apertura spostata.' :
+          ended.edit.kind === 'obstacle' ? 'Ingombro spostato.' : 'Angolo spostato.');
     }
     if (!cancelled && ended.mode === 'draw' && separation(screen, ended.origin) < 10) {
       selectOnPlan(screen);

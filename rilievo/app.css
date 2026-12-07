@@ -303,6 +303,10 @@ input[type="text"] {
 #selection-label { font-size: .87rem; }
 #selection-detail:empty { display: none; }
 .dimension-list { display: grid; gap: .3rem; }
+#door-swing { margin-block-start: .4rem; inline-size: 100%; }
+.door-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.door-options button { display: grid; justify-items: center; gap: .25rem; }
+.door-options svg { inline-size: 55px; block-size: 55px; }
 .dimension-list button { display: grid; align-content: center; gap: .05rem; text-align: start; font-size: .82rem; }
 .dimension-list button span { color: var(--muted); line-height: 1.18; }
 .dimension-list button strong { font-variant-numeric: tabular-nums; }
