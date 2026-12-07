@@ -33,6 +33,7 @@ function fakeBosch({ authorized = true, legacy = false } = {}) {
     connected: false,
     async connect() {
       facts.connect += 1;
+      if (facts.stall) return new Promise(() => {});
       if (!facts.reachable) throw Error('Bosch out of range');
       this.connected = true;
       return this;
@@ -128,7 +129,7 @@ test('Bluefy without getDevices asks once, reconnects silently using the cached 
   assert.equal(facts.connect, 2);
 });
 
-test('four failed attempts stop until the hardware is available again', async t => {
+test('keeps waiting after repeated failures and reconnects even if the browser reports no adapter event', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { bluetooth, document, facts, drop } = fakeBosch();
   const bosch = createBoschConnection({ bluetooth, document, secureContext: true });
@@ -137,14 +138,47 @@ test('four failed attempts stop until the hardware is available again', async t 
   assert.equal(facts.connect, 1);
   facts.reachable = false;
   drop();
-  for (const delay of [0, 1000, 2500, 5000, 15000]) await advance(t, delay);
-  assert.equal(bosch.state.phase, 'disconnected');
-  assert.equal(facts.connect, 5);
+  for (const delay of [0, 500, 1400, 3000, 5000, 5000, 5000]) await advance(t, delay);
+  assert.equal(bosch.state.phase, 'reconnecting');
+  assert.ok(facts.connect > 5);
   assert.deepEqual(facts.writes, [verifiedPayload]);
   facts.reachable = true;
-  bluetooth.dispatchEvent(Object.assign(new Event('availabilitychanged'), { value: true }));
+  await advance(t, 5000);
+  assert.equal(bosch.state.phase, 'listening');
+  assert.equal(facts.chooser, 0);
+});
+
+test('an adapter off/on cycle resumes a paused device immediately without a new chooser', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { bluetooth, document, facts } = fakeBosch({ authorized: false });
+  const bosch = createBoschConnection({ bluetooth, document, secureContext: true });
+  bosch.start();
+  await bosch.connect();
+  bosch.disconnect();
+  for (const value of [false, true]) {
+    bluetooth.dispatchEvent(Object.assign(new Event('availabilitychanged'), { value }));
+  }
   await advance(t, 0);
   assert.equal(bosch.state.phase, 'listening');
+  assert.equal(facts.chooser, 1);
+  assert.deepEqual(facts.writes, [verifiedPayload, verifiedPayload]);
+});
+
+test('a stalled GATT connection times out and releases the next retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { bluetooth, document, facts, drop } = fakeBosch();
+  const bosch = createBoschConnection({ bluetooth, document, secureContext: true });
+  bosch.start();
+  await advance(t, 0);
+  facts.stall = true;
+  drop();
+  await advance(t, 0);
+  assert.equal(facts.connect, 2);
+  await advance(t, 8000);
+  facts.stall = false;
+  await advance(t, 500);
+  assert.equal(bosch.state.phase, 'listening');
+  assert.equal(facts.connect, 3);
   assert.equal(facts.chooser, 0);
 });
 

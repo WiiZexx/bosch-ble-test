@@ -265,7 +265,8 @@ function updateBluetooth(state) {
   phase = state.phase;
   $('ble-status').textContent = state.message;
   $('ble-connect').disabled = ['unavailable', 'connecting'].includes(phase);
-  $('ble-connect').textContent = ['ready', 'enabling', 'listening', 'reconnecting'].includes(phase) ? 'Disconnetti' : 'Connetti Bosch';
+  $('ble-connect').textContent = phase === 'reconnecting' ? 'Pausa ricerca' :
+    ['ready', 'enabling', 'listening'].includes(phase) ? 'Disconnetti' : 'Connetti Bosch';
   $('ble-sync').hidden = phase !== 'ready';
   $('ble-sync').disabled = phase !== 'ready';
   if (armed && phase !== 'listening') {

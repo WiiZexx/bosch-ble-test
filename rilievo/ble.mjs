@@ -3,7 +3,8 @@ const characteristicUuid = '00004301-0000-0041-5253-534f46540000';
 // PLR 50 C AutoSyncEnable, previously verified on the survey meter.
 const autoSyncEnable = new Uint8Array([0xc0, 0x55, 0x02, 0x01, 0x00, 0x1a]);
 const devicePreferenceKey = 'borin-rilievo-bosch-device';
-const recoveryDelays = [0, 1000, 2500, 5000];
+const recoveryDelays = [0, 500, 1400, 3000, 5000];
+const connectionTimeout = 8000;
 
 export function decodeBoschDistance(value) {
   // The lower two mode bits describe the reference edge.
@@ -31,6 +32,8 @@ export function createBoschConnection({
   let preferredDevice = null;
   let recovery = null;
   let suspended = false;
+  let adapterWentOff = false;
+  let useChooserNext = false;
   let started = false;
 
   function report(phase, message) {
@@ -77,8 +80,10 @@ export function createBoschConnection({
 
   function scheduleRecovery() {
     if (!recovery || recovery.running || recovery.timer !== null || openingConnection) return;
+    if (document?.visibilityState === 'hidden') return;
     const cycle = recovery;
-    cycle.timer = setTimeout(() => recover(cycle), recoveryDelays[cycle.attempts]);
+    const delay = recoveryDelays[Math.min(cycle.attempts, recoveryDelays.length - 1)];
+    cycle.timer = setTimeout(() => recover(cycle), delay);
   }
 
   function beginRecovery() {
@@ -88,9 +93,22 @@ export function createBoschConnection({
     scheduleRecovery();
   }
 
+  function wakeRecovery() {
+    if (document?.visibilityState === 'hidden') return;
+    if (recovery && !recovery.running && !openingConnection) {
+      if (recovery.timer !== null) clearTimeout(recovery.timer);
+      recovery.timer = null;
+      recovery.attempts = 0;
+      scheduleRecovery();
+    } else {
+      beginRecovery();
+    }
+  }
+
   async function recover(cycle) {
     if (recovery !== cycle) return;
     cycle.timer = null;
+    if (document?.visibilityState === 'hidden') return;
     cycle.running = true;
     try {
       cycle.device ||= await previouslyAuthorizedDevice();
@@ -100,14 +118,13 @@ export function createBoschConnection({
         return;
       }
 
-      cycle.attempts += 1;
+      cycle.attempts = Math.min(cycle.attempts + 1, recoveryDelays.length);
       await openConnection(() => cycle.device, false);
       if (recovery !== cycle) return;
       if (activeSession) {
         stopRecovery();
-      } else if (cycle.attempts >= recoveryDelays.length) {
-        stopRecovery();
-        report('disconnected', 'Bosch non raggiungibile. Premi Connetti per riprovare.');
+      } else {
+        report('reconnecting', 'In attesa del Bosch. Riaccendilo e lascia aperta la pagina.');
       }
     } finally {
       cycle.running = false;
@@ -115,7 +132,24 @@ export function createBoschConnection({
     }
   }
 
-  async function openConnection(getDevice, manual) {
+  async function connectGatt(session, device) {
+    let timer;
+    const pending = device.gatt.connect().then(server => {
+      if (activeSession !== session && activeSession?.device !== device && device.gatt.connected) {
+        device.gatt.disconnect();
+      }
+      return server;
+    });
+    try {
+      return await Promise.race([pending, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Il Bosch non ha risposto in tempo.')), connectionTimeout);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function openConnection(getDevice, manual, knownDevice = false) {
     const session = {
       device: null,
       deviceName: '',
@@ -138,7 +172,7 @@ export function createBoschConnection({
     openingConnection = true;
     let step = 'Ricerca Bluetooth';
     const phase = manual ? 'connecting' : 'reconnecting';
-    report(phase, manual ? 'Seleziona il Bosch nell’elenco dei dispositivi.' : 'Riconnessione al Bosch in corso…');
+    report(phase, manual && !knownDevice ? 'Seleziona il Bosch nell’elenco dei dispositivi.' : 'Riconnessione al Bosch in corso…');
 
     try {
       const device = await getDevice();
@@ -149,11 +183,8 @@ export function createBoschConnection({
 
       step = 'Connessione Bluetooth';
       report(phase, 'Connessione a ' + session.deviceName + '…');
-      const server = await device.gatt.connect();
-      if (activeSession !== session) {
-        if (device.gatt.connected) device.gatt.disconnect();
-        return false;
-      }
+      const server = await connectGatt(session, device);
+      if (activeSession !== session) return false;
       step = 'Ricerca del servizio Bosch';
       const service = await server.getPrimaryService(serviceUuid);
       if (activeSession !== session) return false;
@@ -221,15 +252,34 @@ export function createBoschConnection({
       if (!supported || started) return;
       started = true;
       bluetooth.addEventListener?.('availabilitychanged', event => {
-        if (event.value) beginRecovery();
+        if (event.value === false) {
+          adapterWentOff = true;
+          if (activeSession?.characteristic) activeSession.onDisconnect();
+          return;
+        }
+        if (event.value === true) {
+          if (adapterWentOff) suspended = false;
+          adapterWentOff = false;
+          wakeRecovery();
+        }
       });
-      document?.addEventListener('visibilitychange', beginRecovery);
+      document?.addEventListener('visibilitychange', wakeRecovery);
+      globalThis.addEventListener?.('pageshow', wakeRecovery);
+      globalThis.addEventListener?.('focus', wakeRecovery);
       beginRecovery();
     },
     connect() {
       if (!supported || activeSession || openingConnection) return Promise.resolve(false);
       stopRecovery();
       suspended = false;
+      if (preferredDevice && !useChooserNext) {
+        return openConnection(() => preferredDevice, true, true).then(connected => {
+          useChooserNext = !connected;
+          if (!connected && !suspended) beginRecovery();
+          return connected;
+        });
+      }
+      useChooserNext = false;
       return openConnection(() => bluetooth.requestDevice({
         acceptAllDevices: true,
         optionalServices: [serviceUuid]
@@ -242,6 +292,7 @@ export function createBoschConnection({
     },
     disconnect() {
       suspended = true;
+      adapterWentOff = false;
       stopRecovery();
       if (activeSession) closeSession(activeSession);
       report('disconnected', 'Bosch scollegato.');
