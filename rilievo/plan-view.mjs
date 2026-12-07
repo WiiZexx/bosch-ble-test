@@ -2,6 +2,7 @@ import { getWallPoints, openingSegments, projectToWall, wallLength } from './geo
 
 const metres = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 5 });
 export const formatMetres = value => metres.format(value) + ' m';
+const dimensionText = row => (row.prefix ? row.prefix + ' ' : '') + formatMetres(row.value);
 
 function lineEnd(obstacle) {
   return {
@@ -49,7 +50,52 @@ export function technicalDimensions(project) {
       }
     }
   }
+  const occupied = new Map();
+  function obstacleDimension(item, field, prefix, a, b) {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!length) return;
+    const tangent = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+    const normal = { x: tangent.y, y: -tangent.x };
+    const dot = (point, vector) => point.x * vector.x + point.y * vector.y;
+    if (dot(center, normal) > dot(a, normal)) {
+      normal.x *= -1;
+      normal.y *= -1;
+    }
+    const planEdge = (normal.x >= 0 ? bounds.right : bounds.left) * normal.x +
+      (normal.y >= 0 ? bounds.bottom : bounds.top) * normal.y;
+    const side = Math.abs(normal.x) > Math.abs(normal.y) ? (normal.x > 0 ? 'right' : 'left') :
+      (normal.y > 0 ? 'bottom' : 'top');
+    let rows = occupied.get(side);
+    if (!rows) occupied.set(side, rows = []);
+    const projectAlongSide = point => side === 'top' || side === 'bottom' ? point.x : point.y;
+    const from = Math.min(projectAlongSide(a), projectAlongSide(b)) - 0.3;
+    const to = Math.max(projectAlongSide(a), projectAlongSide(b)) + 0.3;
+    let lane = rows.findIndex(row => row.every(span => from > span[1] || to < span[0]));
+    if (lane < 0) lane = rows.push([]) - 1;
+    rows[lane].push([from, to]);
+    result.push({ a, b, normal, rank: 3 + lane, clearance: Math.max(0, planEdge - dot(a, normal)),
+      prefix, value: item[field], measured: Boolean(item.measured?.[field]), target: { kind: 'obstacle', id: item.id, field } });
+  }
+  for (const item of project.obstacles) {
+    const { x, y } = item;
+    if (item.kind === 'line') {
+      obstacleDimension(item, 'length', '', item, lineEnd(item));
+    } else if (item.kind === 'circle') {
+      const radius = item.diameter / 2;
+      obstacleDimension(item, 'diameter', 'Ø', { x: x - radius, y }, { x: x + radius, y });
+    } else {
+      obstacleDimension(item, 'width', item.kind === 'square' ? 'Lato' : 'L',
+        { x: x - item.width / 2, y }, { x: x + item.width / 2, y });
+      if (item.kind === 'rect') {
+        obstacleDimension(item, 'depth', 'P', { x, y: y - item.depth / 2 }, { x, y: y + item.depth / 2 });
+      }
+    }
+  }
   return result;
+}
+
+function dimensionSpacing(rank) {
+  return rank === 1 ? 28 : rank === 2 ? 62 : 92 + (rank - 3) * 28;
 }
 
 export function projectBounds(project) {
@@ -143,7 +189,7 @@ export function createPlanView(canvas, projectForView) {
     return technicalDimensions(project).map(dimension => {
       const a = toScreen(dimension.a);
       const b = toScreen(dimension.b);
-      const offset = dimension.rank === 1 ? 28 : 62;
+      const offset = dimensionSpacing(dimension.rank) + (dimension.clearance ?? 0) * camera.scale;
       const shift = point => ({ x: point.x + dimension.normal.x * offset, y: point.y + dimension.normal.y * offset });
       const start = shift(a);
       const end = shift(b);
@@ -269,7 +315,7 @@ export function createPlanView(canvas, projectForView) {
 
     const drawnDimensions = new Set();
     for (const dimension of appearance.dimensions === false ? [] : dimensionLayout(project)) {
-      const { actualStart, actualEnd, start, end, labelPoint, normal, value, target } = dimension;
+      const { actualStart, actualEnd, start, end, labelPoint, normal, target } = dimension;
       const key = [start.x, start.y, end.x, end.y].map(Math.round).join(',');
       if (drawnDimensions.has(key)) continue;
       drawnDimensions.add(key);
@@ -281,8 +327,8 @@ export function createPlanView(canvas, projectForView) {
         segment({ x: point.x - 4 * (normal.x + normal.y), y: point.y - 4 * (normal.y - normal.x) },
           { x: point.x + 4 * (normal.x + normal.y), y: point.y + 4 * (normal.y - normal.x) }, color, 1.3);
       }
-      if (Math.hypot(end.x - start.x, end.y - start.y) > 36 || appearance.selection?.id === target.id) {
-        label(formatMetres(value), labelPoint.x, labelPoint.y, color);
+      if (target.kind === 'obstacle' || Math.hypot(end.x - start.x, end.y - start.y) > 36 || appearance.selection?.id === target.id) {
+        label(dimensionText(dimension), labelPoint.x, labelPoint.y, color);
       }
     }
     if (appearance.corners) {
@@ -384,7 +430,9 @@ export function createPlanView(canvas, projectForView) {
       for (const row of dimensionLayout(projectForView())) {
         const span = Math.hypot(row.end.x - row.start.x, row.end.y - row.start.y);
         const centerDistance = Math.hypot(point.x - row.labelPoint.x, point.y - row.labelPoint.y);
-        const gap = span > 8 ? Math.min(centerDistance, segmentDistance(point, row.start, row.end)) : centerDistance;
+        const labelWidth = dimensionText(row).length * 3.8;
+        const onLabel = Math.abs(point.x - row.labelPoint.x) <= labelWidth && Math.abs(point.y - row.labelPoint.y) <= 11;
+        const gap = onLabel ? 0 : span > 8 ? Math.min(centerDistance, segmentDistance(point, row.start, row.end)) : centerDistance;
         if (gap < closest) {
           closest = gap;
           candidate = row.target;
@@ -417,8 +465,11 @@ export function createPlanView(canvas, projectForView) {
       } else {
         const width = Math.max(0.5, bounds.right - bounds.left);
         const height = Math.max(0.5, bounds.bottom - bounds.top);
+        const largestRank = Math.max(2, ...technicalDimensions(project).map(row => row.rank));
+        const padding = 2 * (dimensionSpacing(largestRank) + 22);
         camera = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2,
-          scale: Math.max(9, Math.min(240, (size.width - 170) / width, (size.height - 170) / height)) };
+          scale: Math.max(9, Math.min(240, (size.width - Math.min(padding, size.width * 0.7)) / width,
+            (size.height - Math.min(padding, size.height * 0.7)) / height)) };
       }
       render();
     }

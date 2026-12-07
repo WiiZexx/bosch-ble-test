@@ -493,7 +493,8 @@ function selectOnPlan(point) {
     if (item) {
       selection = target;
       const property = dimensionsOf(target, item).find(data => data.field === field);
-      if (property) openQuote({ ...target, ...property, title: target.kind === 'wall' ? 'Muro' : openingKinds[item.kind] }, true);
+      const title = target.kind === 'wall' ? 'Muro' : target.kind === 'opening' ? openingKinds[item.kind] : obstacleKinds[item.kind];
+      if (property) openQuote({ ...target, ...property, title }, true);
       return;
     }
   }

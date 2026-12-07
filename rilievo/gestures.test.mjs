@@ -117,6 +117,24 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.equal(plan().openings[0].offset, 1.75);
   assert.equal(walls()[0].measurement, 4.5);
 
+  tools.get('rectangle').click();
+  pointer('pointerdown', 420, 260);
+  pointer('pointermove', 530, 345);
+  pointer('pointerup', 530, 345);
+  assert.equal(plan().obstacles.length, 1);
+  tools.get('select').click();
+  pointer('pointerdown', 475, 437, 2, 'touch');
+  pointer('pointerup', 475, 437, 2, 'touch');
+  assert.equal(element('quote-title').textContent, 'Rettangolo');
+  assert.equal(element('quote-label').textContent, 'Larghezza (m)');
+  reading(1.5);
+  assert.equal(plan().obstacles[0].width, 1.5);
+  pointer('pointerdown', 228, 303, 2, 'touch');
+  pointer('pointerup', 228, 303, 2, 'touch');
+  assert.equal(element('quote-label').textContent, 'Profondità (m)');
+  reading(0.625);
+  assert.equal(plan().obstacles[0].depth, 0.625);
+
   tools.get('wall').click();
   pointer('pointerdown', 360, 330, 2, 'touch');
   pointer('pointerdown', 540, 330, 3, 'touch');

@@ -125,7 +125,7 @@ function makeScene(project) {
   for (const dim of uniqueDimensions.values()) {
     if (Math.hypot(dim.b.x - dim.a.x, dim.b.y - dim.a.y) < zero) continue;
     const direction = unit(dim.a, dim.b);
-    const offset = gap * dim.rank;
+    const offset = gap * dim.rank + (dim.clearance ?? 0);
     const start = plus(dim.a, dim.normal, offset);
     const end = plus(dim.b, dim.normal, offset);
     line('QUOTE', plus(dim.a, dim.normal, size * 0.45), plus(start, dim.normal, size * 0.52));
@@ -135,7 +135,8 @@ function makeScene(project) {
       const tick = plus(direction, dim.normal);
       line('QUOTE', plus(point, tick, -size * 0.3), plus(point, tick, size * 0.3));
     }
-    text('QUOTE', plus(between(start, end), dim.normal, size * 0.8), (dim.measured ? '' : '~ ') + metres.format(dim.value), readableAngle(direction));
+    text('QUOTE', plus(between(start, end), dim.normal, size * 0.8),
+      (dim.measured ? '' : '~ ') + (dim.prefix ? dim.prefix + ' ' : '') + metres.format(dim.value), readableAngle(direction));
   }
 
   return { items, openings, size };
