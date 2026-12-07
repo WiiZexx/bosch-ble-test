@@ -1,7 +1,7 @@
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
   moveCorner, moveOpening, openingSegments,
-  removeEntity, roomArea, setRoomHeight, snapPoint, validateProject, wallLength
+  removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
 import { createBoschConnection } from './ble.mjs';
 import { createPlanView, formatMetres, hitPlan, hitWall, projectSvg } from './plan-view.mjs';
@@ -34,7 +34,7 @@ const undoStack = [];
 const redoStack = [];
 let project = createProject();
 let projectName = 'Nuovo rilievo';
-let settings = { ortho: true, grid: true, theme: 'dark' };
+let settings = { ortho: true, grid: true, dimensions: true, theme: 'dark' };
 let tool = 'wall';
 let selection = null;
 let draft = null;
@@ -54,7 +54,7 @@ function documentFrom(data) {
   return {
     project,
     name: name || 'Nuovo rilievo',
-    settings: { ortho: data.settings?.ortho !== false, grid: data.settings?.grid !== false,
+    settings: { ortho: data.settings?.ortho !== false, grid: data.settings?.grid !== false, dimensions: data.settings?.dimensions !== false,
       theme: data.settings?.theme === 'light' ? 'light' : 'dark' }
   };
 }
@@ -103,7 +103,8 @@ function commit(operation, message) {
 }
 
 function refreshPlan() {
-  view.render({ selection, draft, snap: marker, corners: tool === 'select', grid: settings.grid, light: settings.theme === 'light' });
+  view.render({ selection, draft, snap: marker, edit: gesture?.mode === 'edit' ? gesture.feedback : null,
+    corners: tool === 'select', grid: settings.grid, dimensions: settings.dimensions, light: settings.theme === 'light' });
 }
 
 function chooseTool(next) {
@@ -186,6 +187,7 @@ function render() {
   $('redo').disabled = !redoStack.length;
   $('toggle-ortho').setAttribute('aria-pressed', String(settings.ortho));
   $('toggle-grid').setAttribute('aria-pressed', String(settings.grid));
+  $('toggle-dimensions').setAttribute('aria-pressed', String(settings.dimensions));
   $('theme-toggle')?.setAttribute('aria-pressed', String(settings.theme === 'dark'));
   document.documentElement.dataset.theme = settings.theme;
   refreshPlan();
@@ -381,8 +383,8 @@ function moveEditedItem(next, edit, screen) {
 function pointForStroke(screen, start = null) {
   const point = view.toWorld(screen);
   if (tool !== 'wall' && tool !== 'obstacle-line') return point;
-  if (tool === 'wall') return snapPoint(project, point, tolerance(), {
-    anchor: start || undefined, excludeId: start?.vertexId, orthogonal: settings.ortho
+  if (tool === 'wall') return trackDraftPoint(project, point, tolerance(), {
+    anchor: start || undefined, orthogonal: settings.ortho
   });
   return snapPoint({ vertices: [] }, point, tolerance(), { anchor: start || undefined, orthogonal: settings.ortho });
 }
@@ -450,18 +452,33 @@ canvas.addEventListener('pointermove', event => {
     }
     if (gesture.mode === 'pan') view.pan(point.x - gesture.previous.x, point.y - gesture.previous.y);
     if (gesture.mode === 'edit') {
+      const origin = view.toWorld(point);
+      const wasInvalid = gesture.feedback?.invalid;
+      gesture.feedback = { point: { x: origin.x + gesture.edit.offset.x, y: origin.y + gesture.edit.offset.y } };
       try {
         const next = JSON.parse(JSON.stringify(project));
-        moveEditedItem(next, gesture.edit, point);
+        const moved = moveEditedItem(next, gesture.edit, point);
+        if (gesture.edit.kind === 'corner') gesture.feedback.point = moved;
+        if (gesture.edit.kind === 'opening') {
+          const segments = openingSegments(next, moved.id);
+          const { a, b } = getWallPoints(next, moved.wallId);
+          const ratio = moved.offset / segments.wall;
+          gesture.feedback.point = { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
+          gesture.feedback.text = formatMetres(segments.before) + '  |  ' + formatMetres(segments.after);
+        }
         editPreview = next;
-      } catch {
+        if (wasInvalid) announce('Posizione compatibile. Solleva il dito o la penna per confermare.');
+      } catch (error) {
         editPreview = null;
+        gesture.feedback.invalid = true;
+        gesture.feedback.text = 'Vincolo';
+        announce(error.message);
       }
       refreshPlan();
     }
     if (draft && gesture.mode === 'draw') {
       draft.end = pointForStroke(point, draft.start);
-      marker = draft.end.vertexId ? draft.end : null;
+      marker = draft.end.vertexId || draft.end.guides ? draft.end : null;
       refreshPlan();
     }
     gesture.previous = point;
@@ -590,6 +607,7 @@ function setPreference(key, value) {
 }
 $('toggle-ortho').addEventListener('click', () => setPreference('ortho', !settings.ortho));
 $('toggle-grid').addEventListener('click', () => setPreference('grid', !settings.grid));
+$('toggle-dimensions').addEventListener('click', () => setPreference('dimensions', !settings.dimensions));
 $('theme-toggle')?.addEventListener('click', () => setPreference('theme', settings.theme === 'dark' ? 'light' : 'dark'));
 $('room-name').value = projectName;
 $('room-name').addEventListener('change', () => {

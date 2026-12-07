@@ -268,7 +268,7 @@ export function createPlanView(canvas, projectForView) {
     }
 
     const drawnDimensions = new Set();
-    for (const dimension of dimensionLayout(project)) {
+    for (const dimension of appearance.dimensions === false ? [] : dimensionLayout(project)) {
       const { actualStart, actualEnd, start, end, labelPoint, normal, value, target } = dimension;
       const key = [start.x, start.y, end.x, end.y].map(Math.round).join(',');
       if (drawnDimensions.has(key)) continue;
@@ -326,12 +326,30 @@ export function createPlanView(canvas, projectForView) {
       ctx.setLineDash([]);
     }
     if (appearance.snap) {
-      const point = toScreen(appearance.snap);
+      const snap = appearance.snap;
+      const point = toScreen(snap);
+      if (snap.guides) {
+        ctx.setLineDash([5, 5]);
+        if (snap.guides.x !== undefined) segment({ x: point.x, y: 0 }, { x: point.x, y: size.height }, blue, 1);
+        if (snap.guides.y !== undefined) segment({ x: 0, y: point.y }, { x: size.width, y: point.y }, blue, 1);
+        ctx.setLineDash([]);
+        ctx.fillStyle = accent;
+        ctx.fillRect(point.x - 3, point.y - 3, 6, 6);
+      } else {
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(point.x - 6, point.y - 6, 12, 12);
+      }
+    }
+    if (appearance.edit) {
+      const point = toScreen(appearance.edit.point);
+      const color = appearance.edit.invalid ? (light ? '#b3322b' : '#ffb4aa') : accent;
       ctx.beginPath();
-      ctx.arc(point.x, point.y, 7, 0, Math.PI * 2);
-      ctx.strokeStyle = accent;
+      ctx.arc(point.x, point.y, 8, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.stroke();
+      if (appearance.edit.text) label(appearance.edit.text, point.x, point.y + 24, color);
     }
     const ruler = [0.1, 0.25, 0.5, 1, 2, 5, 10].find(value => value * camera.scale >= 43) ?? 20;
     const left = size.width - ruler * camera.scale - 18;
@@ -360,6 +378,7 @@ export function createPlanView(canvas, projectForView) {
     toScreen,
     render,
     dimensionAt(point) {
+      if (appearance.dimensions === false) return null;
       let candidate = null;
       let closest = 16;
       for (const row of dimensionLayout(projectForView())) {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle,
   measureOpening, measureWall, moveCorner, moveOpening, openingSegments, projectToWall,
-  removeEntity, roomArea, setRoomHeight, snapPoint, validateProject, wallLength
+  removeEntity, roomArea, setRoomHeight, snapPoint, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
 
 function rectangle() {
@@ -24,6 +24,17 @@ function rectangle() {
 function assertLength(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-6, 'Expected length ' + expected + ', got ' + actual);
 }
+
+test('CAD tracking preserves the stroke axis, aligns another coordinate and prioritizes connected endpoints', () => {
+  const { project } = rectangle();
+  const anchor = { x: 1, y: 1 };
+  assert.deepEqual(trackDraftPoint(project, { x: 3.94, y: 1.12 }, 0.18, { anchor }),
+    { x: 4, y: 1, guides: { x: 4, y: 1 } });
+  assert.deepEqual(trackDraftPoint(project, { x: 3.94, y: 1.12 }, 0.18, { anchor, orthogonal: false }),
+    { x: 3.94, y: 1.12 });
+  const endpoint = trackDraftPoint(project, { x: 3.94, y: 2.98 }, 0.18, { anchor });
+  assert.deepEqual(endpoint, { x: 4, y: 3, vertexId: project.vertices.find(point => point.x === 4 && point.y === 3).id });
+});
 
 test('angular alignment and shared endpoints form a closed room', () => {
   const { project, walls } = rectangle();

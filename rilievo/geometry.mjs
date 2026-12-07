@@ -75,6 +75,32 @@ export function snapPoint(project, point, tolerance, options = {}) {
   return { x: point.x, y: point.y };
 }
 
+export function trackDraftPoint(project, point, tolerance, { anchor, orthogonal = true } = {}) {
+  const snapped = snapPoint(project, point, tolerance, { anchor, orthogonal });
+  if (snapped.vertexId || !anchor || !orthogonal) return snapped;
+  const guides = {};
+  const horizontal = snapped.y === anchor.y && Math.abs(snapped.x - anchor.x) > tolerance;
+  const vertical = snapped.x === anchor.x && Math.abs(snapped.y - anchor.y) > tolerance;
+  if (horizontal) guides.y = anchor.y;
+  if (vertical) guides.x = anchor.x;
+
+  // Tracking is more selective than the explicit endpoint snap and never
+  // pulls the locked orthogonal axis away from the beginning of the wall.
+  for (const axis of ['x', 'y']) {
+    if (guides[axis] !== undefined) continue;
+    let best = tolerance * 0.56;
+    for (const vertex of project.vertices) {
+      if (vertex.id === anchor.vertexId) continue;
+      const gap = Math.abs(vertex[axis] - point[axis]);
+      if (gap >= best) continue;
+      best = gap;
+      guides[axis] = vertex[axis];
+    }
+  }
+  if (!Object.keys(guides).length) return snapped;
+  return { x: guides.x ?? snapped.x, y: guides.y ?? snapped.y, guides };
+}
+
 export function getWallPoints(project, wallOrId) {
   const wall = typeof wallOrId === 'string' ? findEntity(project.walls, wallOrId, 'Parete') : wallOrId;
   return {
