@@ -12,7 +12,7 @@ const quoteDialog = $('quote-dialog');
 const projectMenu = $('project-menu');
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
-  select: 'Tocca un elemento per selezionarlo e quotarlo.',
+  select: 'Tocca un muro per quotarlo con il Bosch, o un elemento per vederne le quote.',
   pan: 'Trascina per spostare la pianta. Usa due dita per lo zoom.',
   wall: 'Traccia un muro. Avvicinati a un estremo per agganciarlo.',
   rectangle: 'Trascina da un angolo a quello opposto.',
@@ -177,15 +177,15 @@ function render() {
   refreshPlan();
 }
 
-function openQuote(target) {
+function openQuote(target, armOnOpen = false) {
   quote = target;
-  armed = false;
+  armed = armOnOpen && phase === 'listening';
   $('quote-title').textContent = target.title;
   $('quote-label').textContent = target.label + ' (m)';
   $('quote-value').value = Number.isFinite(target.value)
     ? new Intl.NumberFormat('it-IT', { useGrouping: false, maximumFractionDigits: 5 }).format(target.value)
     : '';
-  $('quote-status').textContent = '';
+  $('quote-status').textContent = armed ? 'Prendi una nuova misura sul Bosch. Sarà applicata a questo muro.' : '';
   quoteDialog.showModal();
   updateArmButton();
 }
@@ -282,7 +282,13 @@ $('quote-value').addEventListener('keydown', event => { if (event.key === 'Enter
 
 function midpoint(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 function separation(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
-function touchPoints() { return [...pointers.values()].filter(pointer => pointer.type === 'touch').map(pointer => pointer.point); }
+function touchPoints() {
+  return [...pointers].filter(([, pointer]) => pointer.type === 'touch').slice(0, 2);
+}
+function pinchFrom(touches) {
+  const [[first, a], [second, b]] = touches;
+  return { mode: 'pinch', first, second, origin: midpoint(a.point, b.point), span: separation(a.point, b.point) };
+}
 function tolerance() { return Math.min(0.35, 18 / view.scale); }
 
 function pointForStroke(screen, start = null) {
@@ -303,10 +309,11 @@ canvas.addEventListener('pointerdown', event => {
   pointers.set(event.pointerId, { type: event.pointerType, point });
   canvas.setPointerCapture(event.pointerId);
   const touches = touchPoints();
-  if (touches.length >= 2) {
+  if (touches.length === 2) {
+    if (gesture?.mode === 'pinch' && pointers.has(gesture.first) && pointers.has(gesture.second)) return;
     draft = null;
     marker = null;
-    gesture = { mode: 'pinch', origin: midpoint(...touches), span: separation(...touches) };
+    gesture = pinchFrom(touches);
     refreshPlan();
     return;
   }
@@ -335,14 +342,13 @@ canvas.addEventListener('pointermove', event => {
   }
   pointer.point = point;
   if (gesture?.mode === 'pinch') {
+    if (event.pointerId !== gesture.first && event.pointerId !== gesture.second) return;
     const touches = touchPoints();
-    if (touches.length < 2) return;
-    const origin = midpoint(...touches);
-    const span = separation(...touches);
-    view.pan(origin.x - gesture.origin.x, origin.y - gesture.origin.y);
-    if (gesture.span > 0 && span > 0) view.zoom(span / gesture.span, origin);
-    gesture.origin = origin;
-    gesture.span = span;
+    if (touches.length !== 2) return;
+    const next = pinchFrom(touches);
+    view.pan(next.origin.x - gesture.origin.x, next.origin.y - gesture.origin.y);
+    if (gesture.span > 0 && next.span > 0) view.zoom(next.span / gesture.span, next.origin);
+    gesture = next;
   } else if (gesture?.id === event.pointerId) {
     if (gesture.mode === 'pan') view.pan(point.x - gesture.previous.x, point.y - gesture.previous.y);
     if (draft && gesture.mode === 'draw') {
@@ -354,11 +360,21 @@ canvas.addEventListener('pointermove', event => {
   }
 });
 
+function selectOnPlan(point) {
+  selection = hitPlan(project, view.toWorld(point), tolerance());
+  if (!selection) return;
+  if (selection.kind === 'wall' && phase === 'listening') {
+    const wall = itemFor(selection);
+    openQuote({ ...selection, ...dimensionsOf(selection, wall)[0], title: 'Muro' }, true);
+  } else {
+    announce('Elemento selezionato. Tocca la quota nel pannello.');
+  }
+}
+
 function tapOnPlan(point) {
   const world = view.toWorld(point);
   if (tool === 'select') {
-    selection = hitPlan(project, world, tolerance());
-    if (selection) announce('Elemento selezionato. Tocca la quota nel pannello.');
+    selectOnPlan(point);
     return;
   }
   const wall = hitWall(project, world, tolerance());
@@ -372,7 +388,11 @@ function finishPointer(event, cancelled) {
   if (!pointers.has(event.pointerId)) return;
   pointers.delete(event.pointerId);
   if (gesture?.mode === 'pinch') {
-    if (!pointers.size) gesture = null;
+    const touches = touchPoints();
+    if (!touches.length) gesture = null;
+    else if (touches.length === 2 && (event.pointerId === gesture.first || event.pointerId === gesture.second)) {
+      gesture = pinchFrom(touches);
+    }
     return;
   }
   if (gesture?.id !== event.pointerId) return;
@@ -385,7 +405,7 @@ function finishPointer(event, cancelled) {
   try {
     if (!cancelled && ended.mode === 'tap' && separation(screen, ended.origin) < 14) tapOnPlan(screen);
     if (!cancelled && ended.mode === 'draw' && separation(screen, ended.origin) < 10) {
-      selection = hitPlan(project, view.toWorld(screen), tolerance());
+      selectOnPlan(screen);
       if (selection) chooseTool('select');
     }
     if (!cancelled && ended.mode === 'draw' && stroke && separation(screen, ended.origin) >= 10) {
