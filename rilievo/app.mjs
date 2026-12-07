@@ -9,6 +9,10 @@ const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'borin-rilievo-bosch-v1';
 const canvas = $('plan-canvas');
 const quoteDialog = $('quote-dialog');
+const quoteValue = $('quote-value');
+const quoteKeypad = $('quote-keypad');
+const keypadToggle = $('quote-keypad-toggle');
+const useTouchKeypad = window.matchMedia?.('(any-pointer: coarse)').matches ?? false;
 const projectMenu = $('project-menu');
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
@@ -37,6 +41,7 @@ let marker = null;
 let gesture = null;
 let quote = null;
 let armed = false;
+let replaceQuoteDigits = false;
 let phase = 'idle';
 let restoreMessage = '';
 
@@ -182,12 +187,41 @@ function openQuote(target, armOnOpen = false) {
   armed = armOnOpen && phase === 'listening';
   $('quote-title').textContent = target.title;
   $('quote-label').textContent = target.label + ' (m)';
-  $('quote-value').value = Number.isFinite(target.value)
+  quoteValue.value = Number.isFinite(target.value)
     ? new Intl.NumberFormat('it-IT', { useGrouping: false, maximumFractionDigits: 5 }).format(target.value)
     : '';
   $('quote-status').textContent = armed ? 'Prendi una nuova misura sul Bosch. Sarà applicata a questo muro.' : '';
+  setQuoteKeypad(false);
+  replaceQuoteDigits = true;
   quoteDialog.showModal();
   updateArmButton();
+}
+
+function setQuoteKeypad(visible) {
+  if (visible) disarmForManualEntry();
+  quoteKeypad.hidden = !visible;
+  keypadToggle.setAttribute('aria-expanded', String(visible));
+}
+
+function disarmForManualEntry() {
+  if (armed) {
+    armed = false;
+    $('quote-status').textContent = '';
+    updateArmButton();
+  }
+}
+
+function enterQuoteKey(key) {
+  disarmForManualEntry();
+  let value = replaceQuoteDigits && key !== 'back' ? '' : quoteValue.value;
+  replaceQuoteDigits = false;
+  if (key === 'back') value = value.slice(0, -1);
+  else if (key === ',') {
+    if (!value.includes(',')) value = (value || '0') + ',';
+  } else if (value.length < 16) {
+    value = value === '0' ? key : value + key;
+  }
+  quoteValue.value = value;
 }
 
 function updateArmButton() {
@@ -269,7 +303,7 @@ quoteDialog.addEventListener('close', () => {
 });
 function manualQuote(event) {
   event.preventDefault();
-  const input = $('quote-value').value.trim().replace(',', '.');
+  const input = quoteValue.value.trim().replace(',', '.');
   try {
     if (!/^\d+(?:\.\d+)?$/.test(input)) throw new Error('Inserisci una misura in metri, per esempio 2,45.');
     applyQuote(Number(input), false);
@@ -278,7 +312,28 @@ function manualQuote(event) {
   }
 }
 $('quote-apply').addEventListener('click', manualQuote);
-$('quote-value').addEventListener('keydown', event => { if (event.key === 'Enter') manualQuote(event); });
+quoteValue.addEventListener('input', disarmForManualEntry);
+quoteValue.addEventListener('keydown', event => {
+  if (event.key === 'Enter') manualQuote(event);
+  if (!useTouchKeypad || event.ctrlKey || event.metaKey || event.altKey) return;
+  const keys = { Backspace: 'back', Delete: 'back', '.': ',' };
+  const key = keys[event.key] ?? event.key;
+  if (key === 'back' || key === ',' || /^\d$/.test(key)) {
+    event.preventDefault();
+    enterQuoteKey(key);
+  }
+});
+if (useTouchKeypad) {
+  quoteValue.readOnly = true;
+  quoteValue.inputMode = 'none';
+  keypadToggle.hidden = false;
+  keypadToggle.addEventListener('click', () => setQuoteKeypad(quoteKeypad.hidden));
+  quoteValue.addEventListener('click', () => setQuoteKeypad(true));
+  quoteKeypad.addEventListener('click', event => {
+    const key = event.target.closest('[data-quote-key]')?.dataset.quoteKey;
+    if (key) enterQuoteKey(key);
+  });
+}
 
 function midpoint(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 function separation(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }

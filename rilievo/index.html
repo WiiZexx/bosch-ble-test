@@ -144,6 +144,21 @@
     <div class="quote-input">
       <input id="quote-value" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0,000">
       <span aria-hidden="true">m</span>
+      <button id="quote-keypad-toggle" class="button" type="button" aria-controls="quote-keypad" aria-expanded="false" hidden>Tastierino</button>
+    </div>
+    <div id="quote-keypad" class="quote-keypad" role="group" aria-label="Tastierino quota" hidden>
+      <button class="button" type="button" data-quote-key="1">1</button>
+      <button class="button" type="button" data-quote-key="2">2</button>
+      <button class="button" type="button" data-quote-key="3">3</button>
+      <button class="button" type="button" data-quote-key="4">4</button>
+      <button class="button" type="button" data-quote-key="5">5</button>
+      <button class="button" type="button" data-quote-key="6">6</button>
+      <button class="button" type="button" data-quote-key="7">7</button>
+      <button class="button" type="button" data-quote-key="8">8</button>
+      <button class="button" type="button" data-quote-key="9">9</button>
+      <button class="button" type="button" data-quote-key=",">,</button>
+      <button class="button" type="button" data-quote-key="0">0</button>
+      <button class="button" type="button" data-quote-key="back" aria-label="Cancella ultima cifra">⌫</button>
     </div>
     <p id="quote-status" role="status">Usa la prossima misura del Bosch o inserisci la quota.</p>
     <div class="dialog-actions">
