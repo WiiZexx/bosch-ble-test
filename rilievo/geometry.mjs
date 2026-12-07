@@ -473,6 +473,32 @@ export function obstacleHandles(item) {
     ({ x: x + dx * item.width / 2, y: y + dy * item.depth / 2 }));
 }
 
+export function obstaclesInside(project, a, b) {
+  const left = Math.min(a.x, b.x);
+  const right = Math.max(a.x, b.x);
+  const top = Math.min(a.y, b.y);
+  const bottom = Math.max(a.y, b.y);
+  return project.obstacles.filter(item => {
+    const points = item.kind === 'circle' ? [
+      { x: item.x - item.diameter / 2, y: item.y - item.diameter / 2 },
+      { x: item.x + item.diameter / 2, y: item.y + item.diameter / 2 }
+    ] : obstacleHandles(item);
+    return points.every(({ x, y }) => x >= left && x <= right && y >= top && y <= bottom);
+  });
+}
+
+export function pasteObstacles(project, shapes, position) {
+  const center = shapes.reduce((point, item) => ({ x: point.x + item.x / shapes.length,
+    y: point.y + item.y / shapes.length }), { x: 0, y: 0 });
+  const copies = shapes.map(({ wallClearances, ...item }) => {
+    const point = { x: item.x - center.x + position.x, y: item.y - center.y + position.y };
+    assertPoint(point);
+    return { ...item, ...point, id: makeId('obj'), measured: { ...item.measured } };
+  });
+  project.obstacles.push(...copies);
+  return copies;
+}
+
 export function snapStrokeToObstacle(project, point, tolerance, anchor) {
   let best = tolerance;
   let snapped = null;

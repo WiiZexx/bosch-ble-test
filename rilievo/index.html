@@ -43,6 +43,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 14 10-7 1-3 6Z"/></svg>
             <span>Seleziona</span>
           </button>
+          <button type="button" class="tool" data-tool="box-select" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/></svg>
+            <span>Riquadro</span>
+          </button>
           <button type="button" class="tool" data-tool="wall" aria-pressed="true">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4h16M8 20V8h12"/></svg>
             <span>Muro</span>
@@ -80,13 +84,15 @@
 
       <main class="workspace" aria-label="Tavola di disegno">
         <canvas id="plan-canvas" tabindex="0" aria-label="Disegno in pianta della stanza">Il browser deve supportare Canvas per usare la tavola.</canvas>
-        <div class="canvas-history" role="group" aria-label="Cronologia">
+        <div class="canvas-history" role="group" aria-label="Comandi della tavola">
           <button id="undo" class="icon-button" type="button" title="Annulla" aria-label="Annulla" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 4 9l5 5M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
           </button>
           <button id="redo" class="icon-button" type="button" title="Ripristina" aria-label="Ripristina" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg>
           </button>
+          <button id="copy-shapes" class="button" type="button" hidden>Copia</button>
+          <button id="paste-shapes" class="button" type="button" aria-pressed="false" hidden>Incolla</button>
         </div>
         <div class="canvas-view" role="group" aria-label="Vista della tavola">
           <button id="zoom-out" class="icon-button" type="button" title="Riduci" aria-label="Riduci zoom">−</button>

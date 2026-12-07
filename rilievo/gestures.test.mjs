@@ -155,6 +155,33 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.ok(plan().obstacles[0].x > positionBeforeDrag);
   assert.equal(plan().obstacles[0].wallClearances[0].value, 1);
 
+  pointer('pointerdown', 510, 298, 2, 'touch');
+  await new Promise(resolve => setTimeout(resolve, 480));
+  pointer('pointerup', 510, 298, 2, 'touch');
+  element('copy-shapes').click();
+  element('paste-shapes').click();
+  pointer('pointerdown', 630, 400, 2, 'touch');
+  pointer('pointerup', 630, 400, 2, 'touch');
+  assert.equal(plan().obstacles.length, 2);
+  assert.equal(plan().obstacles[1].width, plan().obstacles[0].width);
+  assert.equal(plan().obstacles[1].wallClearances, undefined);
+  tools.get('box-select').click();
+  pointer('pointerdown', 750, 520, 2, 'touch');
+  pointer('pointermove', 320, 240, 2, 'touch');
+  pointer('pointerup', 320, 240, 2, 'touch');
+  element('copy-shapes').click();
+  element('paste-shapes').click();
+  pointer('pointerdown', 240, 420);
+  pointer('pointerup', 240, 420);
+  const [a, b, copyA, copyB] = plan().obstacles;
+  assert.equal(plan().obstacles.length, 4);
+  assert.ok(Math.abs((b.x - a.x) - (copyB.x - copyA.x)) < 1e-8);
+  assert.ok(Math.abs((b.y - a.y) - (copyB.y - copyA.y)) < 1e-8);
+  element('undo').click();
+  assert.equal(plan().obstacles.length, 2);
+  element('undo').click();
+  assert.equal(plan().obstacles.length, 1);
+
   tools.get('wall').dispatchEvent(Object.assign(new Event('pointerup', { cancelable: true }),
     { pointerType: 'pen', button: 0, clientX: 10, clientY: 10 }));
   assert.match(element('tool-hint').textContent, /Traccia con Apple Pencil/);

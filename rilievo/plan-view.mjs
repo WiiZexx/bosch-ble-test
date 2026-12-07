@@ -324,7 +324,7 @@ export function createPlanView(canvas, projectForView) {
 
     for (const obstacle of project.obstacles) {
       const a = toScreen(obstacle);
-      const selected = appearance.selection?.id === obstacle.id;
+      const selected = appearance.selection?.id === obstacle.id || appearance.groupSelection?.has(obstacle.id);
       const color = selected ? accent : blue;
       if (obstacle.kind === 'line') {
         segment(a, toScreen(lineEnd(obstacle)), color, selected ? 4 : 2);
@@ -346,6 +346,21 @@ export function createPlanView(canvas, projectForView) {
     }
 
     const drawnDimensions = new Set();
+    if (appearance.selectionBox) {
+      const [a, b] = appearance.selectionBox;
+      const width = b.x - a.x;
+      const height = b.y - a.y;
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.12;
+      ctx.fillRect(a.x, a.y, width, height);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(a.x, a.y, width, height);
+      ctx.setLineDash([]);
+    }
+
     const labels = [];
     for (const dimension of appearance.dimensions === false ? [] : dimensionLayout(project)) {
       const { actualStart, actualEnd, start, end, labelPoint, normal, target } = dimension;

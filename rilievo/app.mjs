@@ -1,6 +1,6 @@
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
-  moveCorner, moveObstacle, moveObstacleHandle, moveOpening, obstacleHandles, openingSegments, setDoorSwing,
+  moveCorner, moveObstacle, moveObstacleHandle, moveOpening, obstacleHandles, obstaclesInside, openingSegments, pasteObstacles, setDoorSwing,
   measureObstacleClearance, obstacleWallClearances,
   removeEntity, roomArea, setRoomHeight, snapPoint, snapStrokeToObstacle, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
@@ -21,6 +21,8 @@ const doorOptions = [...doorDialog.querySelectorAll('[data-hinge]')];
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
   select: 'Tocca una quota per modificarla. Trascina un ingombro, un’apertura o un angolo per spostarlo.',
+  'box-select': 'Traccia un riquadro attorno agli ingombri da copiare.',
+  paste: 'Tocca il punto in cui incollare le forme.',
   wall: 'Traccia con Apple Pencil. Con il dito puoi selezionare e spostare la vista.',
   rectangle: 'Trascina da un angolo a quello opposto.',
   square: 'Trascina da un angolo per definire il lato.',
@@ -40,6 +42,8 @@ let settings = { ortho: true, grid: true, dimensions: true, theme: 'dark' };
 let tool = 'wall';
 let selection = null;
 let vertexMode = false;
+let groupSelection = new Set();
+let clipboardShapes = [];
 let draft = null;
 let marker = null;
 let gesture = null;
@@ -107,13 +111,20 @@ function commit(operation, message) {
 }
 
 function refreshPlan() {
+  $('copy-shapes').hidden = !project.obstacles.some(item =>
+    groupSelection.has(item.id) || (tool !== 'box-select' && item.id === selection?.id));
+  $('paste-shapes').hidden = clipboardShapes.length === 0;
+  $('paste-shapes').setAttribute('aria-pressed', String(tool === 'paste'));
   view.render({ selection, draft, snap: marker, edit: gesture?.mode === 'edit' ? gesture.feedback : null,
+    groupSelection, selectionBox: gesture?.mode === 'box-select' ? [gesture.origin, gesture.previous] : null,
     handles: vertexMode ? selectionHandles(editPreview || project) : null,
     corners: tool === 'select' && !vertexMode, grid: settings.grid, dimensions: settings.dimensions, light: settings.theme === 'light' });
 }
 
 function chooseTool(next) {
   vertexMode = false;
+  groupSelection = new Set();
+  if (next === 'box-select') selection = null;
   tool = next;
   draft = null;
   marker = null;
@@ -308,16 +319,25 @@ const bosch = createBoschConnection({
 updateBluetooth(bosch.state);
 bosch.start();
 
-for (const button of toolButtons) {
-  button.addEventListener('click', () => chooseTool(button.dataset.tool));
+function bindToolAction(button, action) {
+  button.addEventListener('click', action);
   button.addEventListener('pointerup', event => {
     if (event.pointerType !== 'pen' || event.button > 0) return;
     const { left, right, top, bottom } = button.getBoundingClientRect();
     if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) return;
     event.preventDefault();
-    chooseTool(button.dataset.tool);
+    action();
   });
 }
+for (const button of toolButtons) bindToolAction(button, () => chooseTool(button.dataset.tool));
+bindToolAction($('copy-shapes'), () => {
+  const items = project.obstacles.filter(item => groupSelection.size ? groupSelection.has(item.id) : item.id === selection?.id);
+  if (!items.length) return;
+  clipboardShapes = items;
+  announce(items.length === 1 ? 'Forma copiata. Tocca Incolla.' : items.length + ' forme copiate. Tocca Incolla.');
+  refreshPlan();
+});
+bindToolAction($('paste-shapes'), () => chooseTool('paste'));
 $('ble-connect').addEventListener('click', () => {
   if (['ready', 'enabling', 'listening', 'reconnecting'].includes(phase)) bosch.disconnect();
   else bosch.connect();
@@ -482,10 +502,11 @@ canvas.addEventListener('pointerdown', event => {
   const create = event.pointerType === 'pen' || (event.pointerType === 'touch' && !lineTool);
   const selecting = tool === 'select' || !create;
   const mode = event.button === 1 ? 'pan' :
-    selecting ? 'select' : ['door', 'window'].includes(tool) ? 'place' : view.dimensionAt(point) ? 'select' : 'draw';
+    tool === 'box-select' || tool === 'paste' ? tool : selecting ? 'select' :
+      ['door', 'window'].includes(tool) ? 'place' : view.dimensionAt(point) ? 'select' : 'draw';
   gesture = { id: event.pointerId, mode, origin: point, previous: point,
     edit: mode === 'select' ? editTarget(point) : null };
-  if (event.button === 0 && !(vertexMode && gesture.edit)) {
+  if (event.button === 0 && (mode === 'select' || mode === 'draw' || mode === 'place') && !(vertexMode && gesture.edit)) {
     const held = gesture;
     const target = hitPlan(project, view.toWorld(point), tolerance());
     if (target?.kind === 'wall' || target?.kind === 'obstacle') {
@@ -496,7 +517,8 @@ canvas.addEventListener('pointerdown', event => {
         chooseTool('select');
         vertexMode = true;
         render();
-        announce('Trascina un vertice evidenziato. Tocca fuori per uscire.');
+        announce(target.kind === 'obstacle' ? 'Trascina una maniglia o tocca Copia.' :
+          'Trascina un vertice evidenziato. Tocca fuori per uscire.');
       }, 450);
     }
   }
@@ -566,10 +588,12 @@ canvas.addEventListener('pointermove', event => {
       refreshPlan();
     }
     gesture.previous = point;
+    if (gesture.mode === 'box-select') refreshPlan();
   }
 });
 
 function selectOnPlan(point) {
+  groupSelection = new Set();
   if (vertexMode) {
     if (editTarget(point)) return;
     vertexMode = false;
@@ -627,6 +651,20 @@ function finishPointer(event, cancelled) {
   marker = null;
   editPreview = null;
   try {
+    if (!cancelled && ended.mode === 'box-select') {
+      const items = obstaclesInside(project, view.toWorld(ended.origin), view.toWorld(screen));
+      groupSelection = new Set(items.map(item => item.id));
+      announce(items.length === 1 ? 'Forma selezionata. Tocca Copia.' :
+        items.length ? items.length + ' forme selezionate. Tocca Copia.' :
+        'Traccia il riquadro intorno alle forme da selezionare.');
+    }
+    if (!cancelled && ended.mode === 'paste' && !ended.moved && clipboardShapes.length) {
+      const copies = commit(next => pasteObstacles(next, clipboardShapes, view.toWorld(screen)),
+        clipboardShapes.length === 1 ? 'Forma incollata.' : 'Forme incollate.');
+      chooseTool('select');
+      selection = copies.length === 1 ? { kind: 'obstacle', id: copies[0].id } : null;
+      groupSelection = new Set(copies.map(item => item.id));
+    }
     if (!cancelled && ended.mode === 'select' && separation(screen, ended.origin) < 14) selectOnPlan(screen);
     if (!cancelled && ended.mode === 'place' && separation(screen, ended.origin) < 14) placeOpening(screen);
     if (!cancelled && ended.mode === 'edit') {
