@@ -287,7 +287,7 @@ export function createPlanView(canvas, projectForView) {
       const { a, b } = getWallPoints(project, wall);
       const start = toScreen(a);
       const end = toScreen(b);
-      const selected = appearance.selection?.id === wall.id;
+      const selected = appearance.selection?.id === wall.id || appearance.groupSelection?.has(wall.id);
       if (!wall.measured && !selected) ctx.setLineDash([6, 4]);
       segment(start, end, selected ? accent : ink, selected ? 5 : 3.5);
       ctx.setLineDash([]);

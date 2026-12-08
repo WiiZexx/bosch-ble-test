@@ -106,6 +106,25 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.ok(plan().vertices[0].y > beforeMove.vertices[0].y);
   element('undo').click();
   assert.deepEqual(plan(), beforeMove);
+  pointer('pointerdown', 455, 180, 2, 'touch');
+  pointer('pointermove', 455, 215, 2, 'touch');
+  pointer('pointerup', 455, 215, 2, 'touch');
+  assert.equal(walls()[0].measurement, 4.5);
+  assert.ok(plan().vertices[0].y > beforeMove.vertices[0].y);
+  element('undo').click();
+  assert.deepEqual(plan(), beforeMove);
+
+  element('copy-shapes').dispatchEvent(Object.assign(new Event('pointerup', { cancelable: true }),
+    { pointerType: 'touch', button: 0, clientX: 10, clientY: 10 }));
+  assert.equal(element('paste-shapes').disabled, false);
+  element('paste-shapes').click();
+  pointer('pointerdown', 455, 390, 2, 'touch');
+  pointer('pointerup', 464, 390, 2, 'touch');
+  assert.equal(walls().length, 2);
+  assert.equal(walls()[1].measurement, 4.5);
+  assert.notEqual(walls()[0].a, walls()[1].a);
+  element('undo').click();
+  assert.deepEqual(plan(), beforeMove);
 
   tools.get('door').click();
   pointer('pointerdown', 500, 180, 2, 'touch');
@@ -191,6 +210,12 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.equal(plan().obstacles.length, 2);
   element('undo').click();
   assert.equal(plan().obstacles.length, 1);
+  tools.get('box-select').click();
+  element('copy-shapes').click();
+  assert.match(element('tool-hint').textContent, /da copiare/);
+  pointer('pointerdown', 510, 298, 2, 'touch');
+  pointer('pointerup', 510, 298, 2, 'touch');
+  assert.equal(element('app-status').textContent, 'Elemento copiato. Tocca Incolla.');
 
   tools.get('wall').dispatchEvent(Object.assign(new Event('pointerup', { cancelable: true }),
     { pointerType: 'pen', button: 0, clientX: 10, clientY: 10 }));

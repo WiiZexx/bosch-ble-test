@@ -520,30 +520,42 @@ export function obstacleHandles(item) {
     ({ x: x + dx * item.width / 2, y: y + dy * item.depth / 2 }));
 }
 
-export function obstaclesInside(project, a, b) {
+export function copyableInside(project, a, b) {
   const left = Math.min(a.x, b.x);
   const right = Math.max(a.x, b.x);
   const top = Math.min(a.y, b.y);
   const bottom = Math.max(a.y, b.y);
-  return project.obstacles.filter(item => {
+  const inside = ({ x, y }) => x >= left && x <= right && y >= top && y <= bottom;
+  const walls = project.walls.filter(item => Object.values(getWallPoints(project, item)).every(inside));
+  const obstacles = project.obstacles.filter(item => {
     const points = item.kind === 'circle' ? [
       { x: item.x - item.diameter / 2, y: item.y - item.diameter / 2 },
       { x: item.x + item.diameter / 2, y: item.y + item.diameter / 2 }
     ] : obstacleHandles(item);
-    return points.every(({ x, y }) => x >= left && x <= right && y >= top && y <= bottom);
+    return points.every(inside);
   });
+  return [...walls, ...obstacles];
 }
 
-export function pasteObstacles(project, shapes, position) {
-  const center = shapes.reduce((point, item) => ({ x: point.x + item.x / shapes.length,
-    y: point.y + item.y / shapes.length }), { x: 0, y: 0 });
-  const copies = shapes.map(({ wallClearances, ...item }) => {
-    const point = { x: item.x - center.x + position.x, y: item.y - center.y + position.y };
+export function pasteElements(project, source, position) {
+  const origins = source.map(item => item.points ?
+    { x: (item.points.a.x + item.points.b.x) / 2, y: (item.points.a.y + item.points.b.y) / 2 } : item);
+  const center = origins.reduce((point, item) => ({ x: point.x + item.x / source.length,
+    y: point.y + item.y / source.length }), { x: 0, y: 0 });
+  const translate = point => ({ x: point.x - center.x + position.x, y: point.y - center.y + position.y });
+  return source.map(({ wallClearances, points, ...item }) => {
+    if (points) {
+      const wall = addWall(project, translate(points.a), translate(points.b));
+      wall.measured = item.measured;
+      wall.measurement = item.measurement;
+      return { kind: 'wall', id: wall.id };
+    }
+    const point = translate(item);
     assertPoint(point);
-    return { ...item, ...point, id: makeId('obj'), measured: { ...item.measured } };
+    const copy = { ...item, ...point, id: makeId('obj'), measured: { ...item.measured } };
+    project.obstacles.push(copy);
+    return { kind: 'obstacle', id: copy.id };
   });
-  project.obstacles.push(...copies);
-  return copies;
 }
 
 export function snapStrokeToObstacle(project, point, tolerance, anchor) {

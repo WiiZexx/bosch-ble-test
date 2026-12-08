@@ -1,6 +1,6 @@
 import {
   addObstacle, addOpening, addWall, assertMovePreservesMeasurements, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
-  moveCorner, moveObstacle, moveObstacleHandle, moveOpening, moveWall, obstacleHandles, obstaclesInside, openingSegments, pasteObstacles, setDoorSwing,
+  copyableInside, moveCorner, moveObstacle, moveObstacleHandle, moveOpening, moveWall, obstacleHandles, openingSegments, pasteElements, setDoorSwing,
   measureObstacleClearance, obstacleWallClearances,
   removeEntity, roomArea, setRoomHeight, snapPoint, snapStrokeToObstacle, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
@@ -21,9 +21,10 @@ const doorOptions = [...doorDialog.querySelectorAll('[data-hinge]')];
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
   select: 'Tocca una quota per modificarla. Trascina un ingombro, un’apertura o un angolo per spostarlo.',
-  'box-select': 'Traccia un riquadro attorno agli ingombri da copiare.',
-  move: 'Tocca un elemento da spostare.',
-  paste: 'Tocca il punto in cui incollare le forme.',
+  'box-select': 'Racchiudi in un riquadro le forme e i muri da copiare.',
+  move: 'Trascina un elemento o toccalo per scegliere la nuova posizione.',
+  'copy-pick': 'Tocca una forma o una linea di muro da copiare.',
+  paste: 'Tocca il punto in cui incollare.',
   wall: 'Traccia con Apple Pencil. Con il dito puoi selezionare e spostare la vista.',
   rectangle: 'Trascina da un angolo a quello opposto.',
   square: 'Trascina da un angolo per definire il lato.',
@@ -44,7 +45,7 @@ let tool = 'wall';
 let selection = null;
 let vertexMode = false;
 let groupSelection = new Set();
-let clipboardShapes = [];
+let clipboard = [];
 let moveTarget = null;
 let draft = null;
 let marker = null;
@@ -113,9 +114,9 @@ function commit(operation, message) {
 }
 
 function refreshPlan() {
-  $('copy-shapes').disabled = !project.obstacles.some(item =>
-    groupSelection.has(item.id) || (tool !== 'box-select' && item.id === selection?.id));
-  $('paste-shapes').disabled = clipboardShapes.length === 0;
+  $('copy-shapes').disabled = project.obstacles.length === 0 && project.walls.length === 0;
+  $('copy-shapes').setAttribute('aria-pressed', String(tool === 'copy-pick'));
+  $('paste-shapes').disabled = clipboard.length === 0;
   $('paste-shapes').setAttribute('aria-pressed', String(tool === 'paste'));
   view.render({ selection, draft, snap: marker, edit: gesture?.mode === 'edit' ? gesture.feedback : null,
     groupSelection, selectionBox: gesture?.mode === 'box-select' ? [gesture.origin, gesture.previous] : null,
@@ -327,22 +328,32 @@ updateBluetooth(bosch.state);
 bosch.start();
 
 function bindToolAction(button, action) {
-  button.addEventListener('click', action);
+  let releaseTime = -Infinity;
+  button.addEventListener('click', event => {
+    if ((event.detail > 0 || ['pen', 'touch'].includes(event.pointerType)) && Date.now() - releaseTime < 750) return;
+    if (!button.disabled) action();
+  });
   button.addEventListener('pointerup', event => {
-    if (button.disabled || event.pointerType !== 'pen' || event.button > 0) return;
+    if (button.disabled || !['pen', 'touch'].includes(event.pointerType) || event.button > 0 || event.isPrimary === false) return;
     const { left, right, top, bottom } = button.getBoundingClientRect();
     if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) return;
     event.preventDefault();
+    releaseTime = Date.now();
     action();
   });
 }
 for (const button of toolButtons) bindToolAction(button, () => chooseTool(button.dataset.tool));
-bindToolAction($('copy-shapes'), () => {
-  const items = project.obstacles.filter(item => groupSelection.size ? groupSelection.has(item.id) : item.id === selection?.id);
-  if (!items.length) return;
-  clipboardShapes = items;
-  announce(items.length === 1 ? 'Forma copiata. Tocca Incolla.' : items.length + ' forme copiate. Tocca Incolla.');
+function copyElements(ids) {
+  const walls = project.walls.filter(item => ids.has(item.id))
+    .map(item => ({ ...item, points: getWallPoints(project, item) }));
+  clipboard = [...walls, ...project.obstacles.filter(item => ids.has(item.id))];
+  announce(clipboard.length === 1 ? 'Elemento copiato. Tocca Incolla.' : clipboard.length + ' elementi copiati. Tocca Incolla.');
   refreshPlan();
+}
+bindToolAction($('copy-shapes'), () => {
+  const ids = groupSelection.size ? groupSelection : new Set([selection?.id]);
+  if ([...project.walls, ...project.obstacles].some(item => ids.has(item.id))) copyElements(ids);
+  else chooseTool('copy-pick');
 });
 bindToolAction($('paste-shapes'), () => chooseTool('paste'));
 $('ble-connect').addEventListener('click', () => {
@@ -516,10 +527,12 @@ canvas.addEventListener('pointerdown', event => {
   const create = event.pointerType === 'pen' || (event.pointerType === 'touch' && !lineTool);
   const selecting = tool === 'select' || !create;
   const mode = event.button === 1 ? 'pan' :
-    ['box-select', 'paste', 'move'].includes(tool) ? tool : selecting ? 'select' :
+    ['box-select', 'copy-pick', 'paste', 'move'].includes(tool) ? tool : selecting ? 'select' :
       ['door', 'window'].includes(tool) ? 'place' : view.dimensionAt(point) ? 'select' : 'draw';
-  gesture = { id: event.pointerId, mode, origin: point, previous: point,
-    edit: mode === 'select' ? editTarget(point) : null };
+  const world = mode === 'move' ? view.toWorld(point) : null;
+  const edit = mode === 'move' ? elementMoveTarget(hitPlan(project, world, tolerance()), world) :
+    mode === 'select' ? editTarget(point) : null;
+  gesture = { id: event.pointerId, mode, origin: point, previous: point, edit, preserveMeasurements: mode === 'move' };
   if (event.button === 0 && (mode === 'select' || mode === 'draw' || mode === 'place') && !(vertexMode && gesture.edit)) {
     const held = gesture;
     const target = hitPlan(project, view.toWorld(point), tolerance());
@@ -566,7 +579,8 @@ canvas.addEventListener('pointermove', event => {
     gesture = next;
   } else if (gesture?.id === event.pointerId) {
     if (separation(point, gesture.origin) >= 8) gesture.moved = true;
-    if (gesture.mode === 'select' && separation(point, gesture.origin) >= 8) {
+    const draggingMove = gesture.mode === 'move' && gesture.edit && separation(point, gesture.origin) >= 14;
+    if ((gesture.mode === 'select' && gesture.moved) || draggingMove) {
       gesture.mode = gesture.edit ? 'edit' : 'pan';
       if (['opening', 'obstacle', 'wall'].includes(gesture.edit?.kind)) selection = { kind: gesture.edit.kind, id: gesture.edit.id };
     }
@@ -578,6 +592,7 @@ canvas.addEventListener('pointermove', event => {
       try {
         const next = JSON.parse(JSON.stringify(project));
         const moved = moveEditedItem(next, gesture.edit, point);
+        if (gesture.preserveMeasurements) assertMovePreservesMeasurements(project, next);
         if (['corner', 'obstacle', 'wall'].includes(gesture.edit.kind)) gesture.feedback.point = moved;
         if (gesture.edit.kind === 'opening') {
           const segments = openingSegments(next, moved.id);
@@ -665,7 +680,7 @@ function finishPointer(event, cancelled) {
   marker = null;
   editPreview = null;
   try {
-    if (!cancelled && ended.mode === 'move' && !ended.moved) {
+    if (!cancelled && ended.mode === 'move' && separation(screen, ended.origin) < 18) {
       if (moveTarget && itemFor(moveTarget)) {
         commit(next => {
           moveEditedItem(next, moveTarget, screen);
@@ -674,32 +689,52 @@ function finishPointer(event, cancelled) {
         moveTarget = null;
         $('tool-hint').textContent = tools.move;
       } else {
-        selection = hitPlan(project, view.toWorld(screen), tolerance());
+        selection = ended.edit ? { kind: ended.edit.kind, id: ended.edit.id } : null;
         moveTarget = elementMoveTarget(selection);
-        if (moveTarget) $('tool-hint').textContent = 'Tocca la nuova posizione.';
+        $('tool-hint').textContent = moveTarget ? 'Tocca la nuova posizione.' : tools.move;
       }
     }
     if (!cancelled && ended.mode === 'box-select') {
-      const items = obstaclesInside(project, view.toWorld(ended.origin), view.toWorld(screen));
+      const items = copyableInside(project, view.toWorld(ended.origin), view.toWorld(screen));
       groupSelection = new Set(items.map(item => item.id));
-      announce(items.length === 1 ? 'Forma selezionata. Tocca Copia.' :
-        items.length ? items.length + ' forme selezionate. Tocca Copia.' :
-        'Traccia il riquadro intorno alle forme da selezionare.');
+      announce(items.length === 1 ? 'Elemento selezionato. Tocca Copia.' :
+        items.length ? items.length + ' elementi selezionati. Tocca Copia.' :
+        'Traccia il riquadro intorno alle forme e ai muri da selezionare.');
     }
-    if (!cancelled && ended.mode === 'paste' && !ended.moved && clipboardShapes.length) {
-      const copies = commit(next => pasteObstacles(next, clipboardShapes, view.toWorld(screen)),
-        clipboardShapes.length === 1 ? 'Forma incollata.' : 'Forme incollate.');
+    if (!cancelled && ended.mode === 'copy-pick' && separation(screen, ended.origin) < 18) {
+      const world = view.toWorld(screen);
+      const target = hitPlan(project, world, tolerance());
+      const wall = target?.kind === 'opening' ? hitWall(project, world, tolerance()) : null;
+      const picked = wall ? { kind: 'wall', id: wall.id } : target;
+      if (picked?.kind === 'wall' || picked?.kind === 'obstacle') {
+        selection = picked;
+        chooseTool('select');
+        copyElements(new Set([picked.id]));
+      } else {
+        announce(tools['copy-pick']);
+      }
+    }
+    if (!cancelled && ended.mode === 'paste' && separation(screen, ended.origin) < 18 && clipboard.length) {
+      const copies = commit(next => pasteElements(next, clipboard, view.toWorld(screen)),
+        clipboard.length === 1 ? 'Elemento incollato.' : 'Elementi incollati.');
       chooseTool('select');
-      selection = copies.length === 1 ? { kind: 'obstacle', id: copies[0].id } : null;
+      selection = copies.length === 1 ? copies[0] : null;
       groupSelection = new Set(copies.map(item => item.id));
     }
     if (!cancelled && ended.mode === 'select' && separation(screen, ended.origin) < 14) selectOnPlan(screen);
     if (!cancelled && ended.mode === 'place' && separation(screen, ended.origin) < 14) placeOpening(screen);
     if (!cancelled && ended.mode === 'edit') {
-      commit(next => moveEditedItem(next, ended.edit, screen),
+      commit(next => {
+        moveEditedItem(next, ended.edit, screen);
+        if (ended.preserveMeasurements) assertMovePreservesMeasurements(project, next);
+      },
         ended.edit.kind === 'opening' ? 'Apertura spostata.' :
           ended.edit.kind === 'obstacle' ? 'Ingombro spostato.' :
             ended.edit.kind === 'wall' ? 'Muro spostato.' : 'Vertice aggiornato.');
+      if (ended.preserveMeasurements) {
+        moveTarget = null;
+        $('tool-hint').textContent = tools.move;
+      }
     }
     if (!cancelled && ended.mode === 'draw' && separation(screen, ended.origin) < 10) {
       selectOnPlan(screen);
