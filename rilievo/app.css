@@ -427,3 +427,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   .view-panel .button { padding-inline: .25rem; font-size: .72rem; }
   .property-action { padding-inline: .3rem; font-size: .78rem; }
 }
+
+@media (orientation: portrait) and (max-width: 430px) {
+  .tool-rail { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .15rem; }
+}

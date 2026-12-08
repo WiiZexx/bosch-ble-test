@@ -48,6 +48,14 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/></svg>
             <span>Riquadro</span>
           </button>
+          <button id="copy-shapes" class="tool" type="button" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            <span>Copia</span>
+          </button>
+          <button id="paste-shapes" class="tool" type="button" aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-3M8 12h8m-8 4h6"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+            <span>Incolla</span>
+          </button>
           <button type="button" class="tool" data-tool="wall" aria-pressed="true">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4h16M8 20V8h12"/></svg>
             <span>Muro</span>
@@ -85,15 +93,13 @@
 
       <main class="workspace" aria-label="Tavola di disegno">
         <canvas id="plan-canvas" tabindex="0" aria-label="Disegno in pianta della stanza">Il browser deve supportare Canvas per usare la tavola.</canvas>
-        <div class="canvas-history" role="group" aria-label="Comandi della tavola">
+        <div class="canvas-history" role="group" aria-label="Cronologia">
           <button id="undo" class="icon-button" type="button" title="Annulla" aria-label="Annulla" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 4 9l5 5M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
           </button>
           <button id="redo" class="icon-button" type="button" title="Ripristina" aria-label="Ripristina" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg>
           </button>
-          <button id="copy-shapes" class="button" type="button" disabled>Copia</button>
-          <button id="paste-shapes" class="button" type="button" aria-pressed="false" disabled>Incolla</button>
         </div>
         <div class="canvas-view" role="group" aria-label="Vista della tavola">
           <button id="zoom-out" class="icon-button" type="button" title="Riduci" aria-label="Riduci zoom">−</button>
