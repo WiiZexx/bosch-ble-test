@@ -128,6 +128,15 @@ function bindPhotoPalette(get, stage) {
   const placement = { x: 1, y: 0.45 };
   let drag;
   let animation;
+  function spring(frames, duration = 390) {
+    if (!palette.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    animation = palette.animate(frames, { duration, fill: 'both', easing: 'linear' });
+    const current = animation;
+    current.finished.then(() => {
+      if (animation === current) current.cancel();
+    }, () => {});
+    return current;
+  }
   const span = () => ({
     x: Math.max(0, stage.clientWidth - palette.offsetWidth - 2 * margin),
     y: Math.max(0, stage.clientHeight - palette.offsetHeight - 2 * margin)
@@ -153,14 +162,16 @@ function bindPhotoPalette(get, stage) {
     const before = palette.getBoundingClientRect();
     placement.x = placement.x < 0.5 ? 0 : 1;
     place();
-    if (!palette.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const after = palette.getBoundingClientRect();
-    animation = palette.animate([
-      { transform: 'translateX(' + (before.left - after.left) + 'px)' },
+    const dx = before.left - after.left;
+    spring([
+      { transform: `translateX(${dx}px)`, easing: 'cubic-bezier(.17,.79,.25,1)' },
+      { offset: .62, transform: `translateX(${-dx * .045}px)`, easing: 'ease-out' },
+      { offset: .84, transform: `translateX(${dx * .012}px)` },
       { transform: 'none' }
-    ], { duration: 230, easing: 'cubic-bezier(.16,.78,.26,1)' });
+    ], 345);
   }
-  function setCompact(compact) {
+  function applyCompact(compact) {
     palette.dataset.compact = String(compact);
     for (const button of palette.querySelectorAll('[data-brush]')) {
       if (compact && button.getAttribute('aria-pressed') === 'true') {
@@ -174,6 +185,38 @@ function bindPhotoPalette(get, stage) {
       placement.y = 0;
     }
     place();
+  }
+  function setCompact(compact, animate = true) {
+    animation?.cancel();
+    const changed = (palette.dataset.compact === 'true') !== compact;
+    if (!changed || !animate) return applyCompact(compact);
+    const before = palette.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    if (compact) {
+      const dx = stageRect.right - margin - before.right;
+      const dy = stageRect.top + margin - before.top;
+      const clip = `inset(0 0 ${Math.max(0, before.height - 52)}px ${Math.max(0, before.width - 57)}px round 17px)`;
+      const current = spring([
+        { transform: 'none', clipPath: 'inset(0 round 26px)', easing: 'cubic-bezier(.3,.1,.25,1)' },
+        { offset: .78, transform: `translate(${dx}px, ${dy - 4}px)`, clipPath: clip, opacity: .8 },
+        { transform: `translate(${dx}px, ${dy}px)`, clipPath: clip, opacity: .65 }
+      ], 280);
+      if (current) {
+        current.finished.then(() => applyCompact(true), () => {});
+        return;
+      }
+      applyCompact(true);
+      return;
+    }
+    applyCompact(false);
+    const after = palette.getBoundingClientRect();
+    const clip = `inset(0 0 ${Math.max(0, after.height - before.height)}px ${Math.max(0, after.width - before.width)}px round 18px)`;
+    spring([
+      { clipPath: clip, transform: 'scale(.98)', easing: 'cubic-bezier(.21,.82,.32,1)' },
+      { offset: .66, clipPath: 'inset(0 round 26px)', transform: 'scale(1.025)' },
+      { offset: .84, clipPath: 'inset(0 round 26px)', transform: 'scale(.992)' },
+      { clipPath: 'inset(0 round 26px)', transform: 'none' }
+    ]);
   }
   grip.addEventListener('pointerdown', event => {
     if (drag || event.button > 0) return;
@@ -240,6 +283,10 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   let activePointer;
   let dimensionStart;
   let armedDimension = null;
+  let editingDimension = null;
+  let heldDimension;
+  let holdTimer;
+  let handleDrag;
   let tool = 'pen';
   let redo = [];
   let frame;
@@ -249,12 +296,16 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   function updateLaser() {
     if (!dialog.open) return;
     const phase = laserState();
-    laserButton.hidden = tool !== 'dimension' || phase === 'listening';
+    const wantsLaser = tool === 'dimension' || armedDimension !== null;
+    laserButton.hidden = !wantsLaser || phase === 'listening';
     laserButton.disabled = ['unavailable', 'connecting', 'enabling'].includes(phase);
     laserButton.textContent = phase === 'ready' ? 'Attiva invio misure' :
       phase === 'connecting' ? 'Connessione Bosch…' : 'Connetti Bosch';
-    if (armedDimension !== null) status.textContent = phase === 'listening' ? 'Misura A–B con il Bosch.' :
-      'Collega il Bosch per misurare la quota A–B.';
+    if (armedDimension !== null) {
+      status.textContent = phase === 'listening' ? 'Quota in attesa. Premi il tasto misura sul Bosch.' :
+        phase === 'ready' ? 'Tocca Attiva invio misure, poi misura A–B col Bosch.' :
+        'Collega il Bosch per misurare la quota A–B.';
+    }
   }
 
   function showSettings(visible) {
@@ -281,6 +332,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     tool = next;
     dimensionStart = undefined;
     armedDimension = null;
+    editingDimension = null;
     const [w, alpha, tint] = settings.get(tool) ?? (tool === 'highlight' ? ['7', '90', '#f4d231'] : ['4', '100', '#ef3434']);
     width.value = w;
     opacity.value = alpha;
@@ -303,7 +355,9 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     frame = requestAnimationFrame(() => {
       frame = null;
       if (!image) return;
-      composite(canvas, ink, image, draft ? [...photo.strokes, draft] : photo.strokes);
+      const strokes = handleDrag ? photo.strokes.map((stroke, index) => index === handleDrag.index ?
+        { ...stroke, points: handleDrag.points } : stroke) : photo.strokes;
+      composite(canvas, ink, image, draft && !heldDimension ? [...strokes, draft] : strokes);
       if (dimensionStart) {
         const ctx = canvas.getContext('2d');
         const x = dimensionStart.x * canvas.width;
@@ -315,6 +369,26 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
         ctx.lineWidth = 2;
         ctx.strokeStyle = '#153147';
         ctx.stroke();
+      }
+      if (editingDimension !== null && strokes[editingDimension]?.tool === 'dimension') {
+        const ctx = canvas.getContext('2d');
+        const radius = Math.max(8, canvas.width / canvas.getBoundingClientRect().width * 7);
+        strokes[editingDimension].points.forEach((point, index) => {
+          const x = point.x * canvas.width;
+          const y = point.y * canvas.height;
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, 2 * Math.PI);
+          ctx.fillStyle = '#d4f4ff';
+          ctx.fill();
+          ctx.lineWidth = radius / 5;
+          ctx.strokeStyle = '#153147';
+          ctx.stroke();
+          ctx.fillStyle = '#153147';
+          ctx.font = '700 ' + (radius * 1.15) + 'px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(index ? 'B' : 'A', x, y);
+        });
       }
       get('photo-undo').disabled = !photo.strokes.length;
       get('photo-redo').disabled = !redo.length;
@@ -373,24 +447,96 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     });
   }
 
+  function separation(a, b) {
+    const rect = canvas.getBoundingClientRect();
+    return Math.hypot((a.x - b.x) * rect.width, (a.y - b.y) * rect.height);
+  }
+
+  function cancelHold() {
+    clearTimeout(holdTimer);
+    heldDimension = null;
+  }
+
   canvas.addEventListener('pointerdown', event => {
     if (!image || event.button > 0) return;
     if (activePointer !== undefined && event.pointerType !== 'pen') return;
     event.preventDefault();
+    cancelHold();
     activePointer = event.pointerId;
     canvas.setPointerCapture(activePointer);
+    const start = point(event);
+    const editing = photo.strokes[editingDimension];
+    const handle = editing?.points.findIndex(endpoint => separation(endpoint, start) <= 21) ?? -1;
+    if (handle >= 0) {
+      armedDimension = null;
+      handleDrag = { index: editingDimension, handle, points: [...editing.points] };
+      return;
+    }
+    editingDimension = null;
+    const index = dimensionStart ? -1 : nearestDimension(start);
     draft = { tool, width: Number(width.value) / 650, opacity: tool === 'eraser' ? 1 : Number(opacity.value) / 100,
-      color: color.value, points: [point(event)] };
+      color: color.value, points: [start] };
+    if (index >= 0) {
+      heldDimension = { index };
+      const held = heldDimension;
+      holdTimer = setTimeout(() => {
+        if (heldDimension !== held) return;
+        held.editing = true;
+        editingDimension = index;
+        armedDimension = null;
+        updateLaser();
+        status.textContent = 'Trascina A o B per modificare la quota.';
+        draw();
+      }, 450);
+    }
     draw();
   });
   canvas.addEventListener('pointermove', event => {
-    if (event.pointerId !== activePointer || !draft) return;
+    if (event.pointerId !== activePointer) return;
+    if (handleDrag) {
+      handleDrag.points[handleDrag.handle] = point(event);
+      draw();
+      return;
+    }
+    if (!draft || heldDimension?.editing) return;
+    if (heldDimension && separation(draft.points[0], point(event)) >= 8) cancelHold();
     const events = event.getCoalescedEvents?.();
     for (const sample of events?.length ? events : [event]) draft.points.push(point(sample));
     draw();
   });
   function endStroke(event) {
-    if (event.pointerId !== activePointer || !draft) return;
+    if (event.pointerId !== activePointer) return;
+    const released = event.type === 'pointerup';
+    if (handleDrag) {
+      const edit = handleDrag;
+      handleDrag = null;
+      activePointer = undefined;
+      if (released) {
+        const original = photo.strokes[edit.index];
+        edit.points[edit.handle] = point(event);
+        if (separation(edit.points[edit.handle], original.points[edit.handle]) < 2) {
+          armDimension(edit.index);
+        } else if (separation(...edit.points) >= 8) {
+          photo.strokes = photo.strokes.map((stroke, index) => index === edit.index ?
+            { ...stroke, points: edit.points, meters: null } : stroke);
+          redo = [];
+          armDimension(edit.index);
+          save('');
+        }
+      }
+      draw();
+      return;
+    }
+    if (!draft) return;
+    const held = heldDimension;
+    cancelHold();
+    if (held?.editing || (held && released && separation(draft.points[0], point(event)) < 14)) {
+      activePointer = undefined;
+      draft = null;
+      if (!held.editing) armDimension(held.index);
+      draw();
+      return;
+    }
     if (event.type === 'pointerup') {
       const last = point(event);
       const previous = draft.points.at(-1);
@@ -487,6 +633,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     redo.push(photo.strokes.at(-1));
     photo.strokes = photo.strokes.slice(0, -1);
     armedDimension = null;
+    editingDimension = null;
     dimensionStart = undefined;
     save();
     draw();
@@ -500,11 +647,14 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   bindAction(get('photo-close'), () => dialog.close());
   bindAction(laserButton, connectLaser);
   dialog.addEventListener('close', () => {
+    cancelHold();
     image = null;
     activePointer = undefined;
     draft = null;
     dimensionStart = undefined;
     armedDimension = null;
+    editingDimension = null;
+    handleDrag = null;
     onClose?.();
   });
   bindAction(get('photo-save'), () => {
@@ -514,9 +664,10 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   return {
     updateLaser,
     receiveMeasurement(meters) {
-      if (!dialog.open || armedDimension === null || !Number.isFinite(meters) || meters <= 0) return false;
+      if (!dialog.open || armedDimension === null || laserState() !== 'listening' || !Number.isFinite(meters) || meters <= 0) return false;
       photo.strokes = photo.strokes.map((stroke, index) => index === armedDimension ? { ...stroke, meters } : stroke);
       armedDimension = null;
+      updateLaser();
       save('Quota salvata · ' + formatMetres(meters));
       draw();
       return true;
@@ -531,7 +682,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
       showSettings(false);
       dialog.showModal();
       fit();
-      palette.setCompact(false);
+      palette.setCompact(false, false);
       updateLaser();
     }
   };

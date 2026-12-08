@@ -22,8 +22,6 @@ function query(request) {
   });
 }
 
-const pageSize = 6;
-
 export function createCollections({ bindAction, getPlan, newPlan, openPlan, validatePlan, announce, laserState, connectLaser }) {
   const get = id => document.getElementById(id);
   const status = get('collection-status');
@@ -31,12 +29,13 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
   let database;
   let selected = null;
   let activePlan = null;
-  let page = 0;
   let renderId = 0;
   let revision = 0;
   let prepared = null;
   let exporting = false;
   let previewUrls = [];
+  let previewObserver;
+  const previewTasks = new WeakMap();
   const db = () => database ??= openDatabase().catch(error => {
     database = null;
     throw error;
@@ -125,6 +124,7 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
         previewUrls.push(url);
         const image = document.createElement('img');
         image.alt = '';
+        image.loading = 'lazy';
         image.src = url;
         preview.replaceChildren(image);
       };
@@ -133,7 +133,11 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
         catch { preview.textContent = 'Tavola vuota'; }
       } else {
         showImage(item.original);
-        if (item.strokes.length) renderAnnotatedPhoto(item, 640).then(showImage).catch(() => {});
+        if (item.strokes.length) {
+          previewTasks.set(preview, () => renderAnnotatedPhoto(item, 640).then(showImage).catch(() => {}));
+          if (previewObserver) previewObserver.observe(preview);
+          else previewTasks.get(preview)();
+        }
       }
       button.append(preview);
     }
@@ -149,21 +153,24 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     const records = project ? await readItems(project.id) :
       (await query(store.transaction('projects').objectStore('projects').getAll())).sort((a, b) => b.created - a.created);
     if (token !== renderId) return;
-    const perPage = project ? 4 : pageSize;
-    const count = Math.max(1, Math.ceil(records.length / perPage));
-    page = Math.min(page, count - 1);
     get('collections-title').textContent = project?.name ?? 'Raccolte clienti';
     get('collections-list-view').hidden = Boolean(project);
     get('collection-detail').hidden = !project;
     dialog.classList.toggle('has-assets', Boolean(project));
-    get('collection-prev').disabled = page === 0;
-    get('collection-next').disabled = page === count - 1;
-    get('collection-page').textContent = count > 1 ? (page + 1) + ' / ' + count : '';
     get('collection-export').disabled = exporting || !records.length;
     const list = get(project ? 'collection-assets' : 'collection-list');
+    previewObserver?.disconnect();
+    previewObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        previewObserver?.unobserve(entry.target);
+        previewTasks.get(entry.target)?.();
+        previewTasks.delete(entry.target);
+      }
+    }, { root: list, rootMargin: '100px' }) : null;
     for (const url of previewUrls) URL.revokeObjectURL(url);
     previewUrls = [];
-    const cards = records.slice(page * perPage, (page + 1) * perPage).map(item => {
+    const cards = records.map(item => {
       if (!project) return card(item.name, 'Progetto', () => show(item));
       if (item.kind === 'plan') return card(item.document.name, 'Planimetria', () => editPlan(item), item, token);
       return card(item.name, 'Foto', () => photoEditor.open(item), item, token);
@@ -177,9 +184,12 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
   }
 
   async function show(project = selected) {
-    if (selected?.id !== project?.id) invalidateExport();
+    if (selected?.id !== project?.id) {
+      invalidateExport();
+      get('collection-assets').scrollTop = 0;
+      get('collection-list').scrollTop = 0;
+    }
     selected = project;
-    page = 0;
     status.textContent = '';
     if (!dialog.open) dialog.showModal();
     await refresh();
@@ -199,8 +209,6 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
   bind('collections-open', () => show());
   bind('collections-close', () => dialog.close());
   bind('collection-back', () => show(null));
-  bind('collection-prev', () => { page--; return refresh(); });
-  bind('collection-next', () => { page++; return refresh(); });
   bind('collection-create', async () => {
     const input = get('collection-name');
     const name = input.value.trim().slice(0, 60);

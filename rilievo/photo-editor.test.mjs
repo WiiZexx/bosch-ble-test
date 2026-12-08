@@ -47,12 +47,9 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
     connectLaser() { phase = 'listening'; editor.updateLaser(); }
   });
   await editor.open({ id: 'photo', original: new Blob(['image']), strokes: [] });
-  function tap(x, y) {
-    for (const type of ['pointerdown', 'pointerup']) {
-      get('photo-canvas').dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
-        { pointerId: 1, pointerType: 'pen', button: 0, clientX: x, clientY: y }));
-    }
-  }
+  const pointer = (type, x, y) => get('photo-canvas').dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
+    { pointerId: 1, pointerType: 'pen', button: 0, clientX: x, clientY: y }));
+  const tap = (x, y) => { pointer('pointerdown', x, y); pointer('pointerup', x, y); };
   dimension.dispatchEvent(new Event('click'));
   tap(100, 100);
   assert.equal(editor.receiveMeasurement(7), false);
@@ -65,7 +62,23 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
   assert.equal(editor.receiveMeasurement(9), false);
   assert.equal(saved.at(-1)[0].meters, 1.275);
   assert.deepEqual(saved.at(-1)[0].points.map(point => [point.x, point.y]), [[100 / 640, 100 / 480], [300 / 640, 180 / 480]]);
+  pen.dispatchEvent(new Event('click'));
   tap(200, 140);
+  assert.equal(editor.receiveMeasurement(1.55), true);
+  assert.equal(saved.at(-1)[0].meters, 1.55);
+  assert.equal(saved.at(-1).length, 1);
+  pointer('pointerdown', 200, 140);
+  await new Promise(resolve => setTimeout(resolve, 475));
+  pointer('pointerup', 200, 140);
+  assert.match(get('photo-status').textContent, /Trascina A o B/);
+  pointer('pointerdown', 100, 100);
+  pointer('pointermove', 60, 110);
+  pointer('pointerup', 60, 110);
+  assert.equal(saved.at(-1)[0].meters, null);
+  assert.equal(saved.at(-1)[0].points[0].x, 60 / 640);
+  assert.equal(saved.at(-1)[0].points[1].x, 300 / 640);
+  assert.equal(editor.receiveMeasurement(1.8), true);
+  assert.equal(saved.at(-1)[0].meters, 1.8);
   get('photo-editor').close();
   assert.equal(editor.receiveMeasurement(3), false);
 });

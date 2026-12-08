@@ -333,7 +333,9 @@ bosch.start();
 
 function bindAction(button, action) {
   let releaseTime = -Infinity;
+  let pressed;
   button.addEventListener('pointerdown', event => {
+    pressed = { id: event.pointerId, x: event.clientX, y: event.clientY };
     if (event.pointerType === 'mouse') releaseTime = -Infinity;
   });
   button.addEventListener('click', event => {
@@ -346,6 +348,12 @@ function bindAction(button, action) {
   });
   button.addEventListener('pointerup', event => {
     if (button.disabled || !['pen', 'touch'].includes(event.pointerType) || event.button > 0 || event.isPrimary === false) return;
+    const start = pressed;
+    pressed = null;
+    if (start && start.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 13) {
+      releaseTime = Date.now();
+      return;
+    }
     const { left, right, top, bottom } = button.getBoundingClientRect();
     if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) return;
     event.preventDefault();
@@ -786,7 +794,10 @@ canvas.addEventListener('wheel', event => {
   view.zoom(Math.exp(-event.deltaY * 0.0015), view.screenPoint(event));
 }, { passive: false });
 for (const type of ['touchmove', 'gesturestart', 'gesturechange', 'gestureend', 'dblclick']) {
-  document.addEventListener(type, event => { if (event.cancelable) event.preventDefault(); }, { passive: false });
+  document.addEventListener(type, event => {
+    if (type === 'touchmove' && event.touches.length === 1 && event.target.closest?.('.collection-items')) return;
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
 }
 document.addEventListener('wheel', event => {
   if (event.ctrlKey || event.metaKey) event.preventDefault();
