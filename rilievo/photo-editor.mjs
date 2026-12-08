@@ -191,6 +191,9 @@ export function createPhotoEditor({ bindAction, persist, share }) {
   const width = get('photo-width');
   const opacity = get('photo-opacity');
   const color = get('photo-color');
+  const adjustToggle = get('photo-adjust-toggle');
+  const brushSettings = get('photo-brush-settings');
+  const strokeSample = get('photo-stroke-sample');
   const status = get('photo-status');
   let photo;
   let image;
@@ -201,6 +204,18 @@ export function createPhotoEditor({ bindAction, persist, share }) {
   let frame;
   const settings = new Map();
   const openPalette = bindPhotoPalette(get, stage, bindAction);
+
+  function showSettings(visible) {
+    brushSettings.hidden = !visible;
+    adjustToggle.setAttribute('aria-expanded', String(visible));
+  }
+
+  function refreshStrokeSample() {
+    const brush = brushes[tool];
+    strokeSample.style.setProperty('--sample-color', tool === 'eraser' ? 'var(--muted)' : color.value);
+    strokeSample.style.setProperty('--sample-height', Math.max(2, Math.min(12, Number(width.value) * brush.width / 2)) + 'px');
+    strokeSample.style.opacity = String(tool === 'eraser' ? 1 : brush.opacity * Number(opacity.value) / 100);
+  }
 
   function updateSwatches() {
     for (const button of swatches) {
@@ -223,6 +238,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
       if (active) get('photo-active-brush').textContent = button.textContent.trim();
     }
     updateSwatches();
+    refreshStrokeSample();
   }
 
   function draw() {
@@ -299,6 +315,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
       const rect = slider.getBoundingClientRect();
       const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
       slider.value = Math.round(Number(slider.min) + ratio * (Number(slider.max) - Number(slider.min)));
+      refreshStrokeSample();
     }
     slider.addEventListener('pointerdown', event => {
       if (event.pointerType !== 'pen' || slider.disabled) return;
@@ -315,12 +332,24 @@ export function createPhotoEditor({ bindAction, persist, share }) {
       try { color.showPicker(); } catch { /* The native click remains available. */ }
     }
   });
-  for (const button of tools) bindAction(button, () => choose(button.dataset.brush));
+  for (const slider of [width, opacity]) slider.addEventListener('input', refreshStrokeSample);
+  bindAction(adjustToggle, () => showSettings(brushSettings.hidden));
+  for (const button of tools) bindAction(button, () => {
+    if (button.dataset.brush === tool) showSettings(brushSettings.hidden);
+    else {
+      choose(button.dataset.brush);
+      showSettings(false);
+    }
+  });
   for (const button of swatches) bindAction(button, () => {
     color.value = button.dataset.swatch;
     updateSwatches();
+    refreshStrokeSample();
   });
-  color.addEventListener('input', updateSwatches);
+  color.addEventListener('input', () => {
+    updateSwatches();
+    refreshStrokeSample();
+  });
   bindAction(get('photo-undo'), () => {
     if (!photo.strokes.length) return;
     redo.push(photo.strokes.at(-1));
@@ -352,6 +381,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
       redo = [];
       status.textContent = '';
       choose(tool);
+      showSettings(false);
       dialog.showModal();
       fit();
       openPalette();
