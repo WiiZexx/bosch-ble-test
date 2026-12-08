@@ -132,11 +132,12 @@ export async function renderAnnotatedPhoto(photo, maxDimension = 2400) {
 function bindPhotoPalette(get, stage) {
   const palette = get('photo-palette');
   const grip = get('photo-palette-grip');
-  const body = get('photo-palette-body');
   const margin = 8;
-  const placement = { side: 'right', along: 0.45, corner: false };
+  const placement = { side: 'right', along: 0.45, corner: null };
+  const brushes = [...palette.querySelectorAll('[data-brush]')];
   let drag;
   let animation;
+  let suppressClick;
 
   const clamp = (value, limit) => Math.max(0, Math.min(Math.max(0, limit), value));
   const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -179,7 +180,7 @@ function bindPhotoPalette(get, stage) {
     const x = placement.side === 'bottom'
       ? clamp(placement.along * stage.clientWidth - width / 2 - margin, travelX)
       : placement.side === 'right' ? clamp(travelX, travelX) : 0;
-    const y = placement.side === 'bottom' ? clamp(travelY, travelY) : placement.corner ? 0
+    const y = placement.side === 'bottom' || placement.corner === 'bottom' ? clamp(travelY, travelY) : placement.corner === 'top' ? 0
       : clamp(placement.along * stage.clientHeight - height / 2 - margin, travelY);
     palette.style.left = (margin + x) + 'px';
     palette.style.top = (margin + y) + 'px';
@@ -189,7 +190,7 @@ function bindPhotoPalette(get, stage) {
   function showCompact(value, expandable = false) {
     const restoreFocus = document.activeElement === grip;
     palette.dataset.compact = String(value);
-    for (const button of palette.querySelectorAll('[data-brush]')) {
+    for (const button of brushes) {
       if (expandable && button.getAttribute('aria-pressed') === 'true') {
         button.setAttribute('aria-label', 'Espandi palette · ' + button.textContent.trim());
         if (restoreFocus) button.focus({ preventScroll: true });
@@ -224,23 +225,16 @@ function bindPhotoPalette(get, stage) {
     }, 460);
   }
 
-  function setCompact(value, animate = true) {
+  function reopen(animate = true) {
     const before = compact() ? palette.getBoundingClientRect() : null;
     cancelAnimation();
-    if (value) {
-      placement.side = 'right';
-      placement.corner = true;
-      showCompact(true, true);
-      place();
-    } else {
-      expand(before, animate);
-    }
+    expand(before, animate);
   }
 
   function setDock(side, along) {
     placement.side = side;
     placement.along = along;
-    placement.corner = false;
+    placement.corner = null;
   }
 
   function settle(before, velocity) {
@@ -253,9 +247,10 @@ function bindPhotoPalette(get, stage) {
     const dx = before.left - after.left;
     const dy = before.top - after.top;
     const bounce = (offset, t) => t <= 1 ? offset * (1 - t) : -Math.sign(offset) * Math.min(5, Math.abs(offset) * (t - 1));
-    const finish = () => showCompact(true, true);
-    if (Math.hypot(dx, dy) < 2) finish();
-    else spring((_, travel) => ({ transform: translate(bounce(dx, travel), bounce(dy, travel)) }), 300, finish);
+    showCompact(true, true);
+    if (Math.hypot(dx, dy) >= 2) {
+      spring((_, travel) => ({ transform: translate(bounce(dx, travel), bounce(dy, travel)) }), 460);
+    }
   }
 
   function dragPosition(event, current) {
@@ -266,7 +261,13 @@ function bindPhotoPalette(get, stage) {
     };
   }
 
+  function paintFlight(current, point) {
+    const { x, y } = current.clipOrigin;
+    palette.style.transform = translate(point.x - x, point.y - y);
+  }
+
   function compactFlight(event, current) {
+    const before = palette.getBoundingClientRect();
     cancelAnimation();
     palette.dataset.dragging = 'true';
     showCompact(true);
@@ -274,28 +275,53 @@ function bindPhotoPalette(get, stage) {
     palette.style.top = margin + 'px';
     palette.style.right = 'auto';
     current.size = { width: palette.offsetWidth, height: palette.offsetHeight };
-    current.pointer = { x: current.size.width / 2, y: current.size.height / 2 };
+    const { width, height } = current.size;
+    const grab = { x: current.start.x - before.left, y: current.start.y - before.top };
+    current.pointer = current.control === grip
+      ? { x: width / 2, y: height / 2 }
+      : { x: clamp(grab.x, width), y: clamp(grab.y, height) };
+    current.clipOrigin = { x: 0, y: 0 };
     current.flying = true;
-    const point = dragPosition(event, current);
-    palette.style.transform = translate(point.x, point.y);
-    if (body.animate && !reducedMotion()) {
-      body.animate([{ opacity: .72, transform: 'scale(.88)' }, { opacity: 1, transform: 'none' }],
-        { duration: 145, easing: 'cubic-bezier(.2,.8,.25,1)' });
+    current.next = dragPosition(event, current);
+    if (current.control === grip && palette.animate && !reducedMotion()) {
+      showCompact(false);
+      const x = clamp(grab.x - width / 2, before.width - width);
+      const y = clamp(grab.y - height / 2, before.height - height);
+      current.clipOrigin = { x, y };
+      const insets = [y, before.width - x - width, before.height - y - height, x];
+      const closing = palette.animate([
+        { clipPath: 'inset(0px round 28px)' },
+        { clipPath: `inset(${insets.map(inset => Math.max(0, inset) + 'px').join(' ')} round 18px)` }
+      ], { duration: 230, easing: 'cubic-bezier(.26,.65,.25,1)', fill: 'both' });
+      current.closing = closing;
+      closing.finished.then(() => {
+        showCompact(true);
+        current.clipOrigin = { x: 0, y: 0 };
+        current.closing = null;
+        paintFlight(current, current.next);
+        closing.cancel();
+        current.drop?.();
+      }, () => {});
     }
+    paintFlight(current, current.next);
   }
 
-  grip.addEventListener('pointerdown', event => {
-    if (drag || event.button > 0) return;
-    event.preventDefault();
+  function pointerDown(event) {
+    const control = event.currentTarget;
+    if (drag || event.button > 0 || (control !== grip && !compact())) return;
+    if (control === grip) event.preventDefault();
+    suppressClick = null;
     drag = {
       id: event.pointerId,
+      control,
       start: { x: event.clientX, y: event.clientY },
       bounds: stage.getBoundingClientRect(),
       velocity: { x: 0, y: 0 }
     };
-    grip.setPointerCapture(event.pointerId);
-  });
-  grip.addEventListener('pointermove', event => {
+    control.setPointerCapture(event.pointerId);
+  }
+
+  function pointerMove(event) {
     if (drag?.id !== event.pointerId) return;
     const current = drag;
     if (!current.flying) {
@@ -317,43 +343,68 @@ function bindPhotoPalette(get, stage) {
     current.frame = requestAnimationFrame(() => {
       if (drag !== current) return;
       current.frame = null;
-      palette.style.transform = translate(current.next.x, current.next.y);
+      paintFlight(current, current.next);
     });
-  });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    grip.addEventListener(type, event => {
-      if (drag?.id !== event.pointerId) return;
-      const current = drag;
-      if (!current.flying && type === 'pointerup' &&
-          Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) >= 8) {
-        compactFlight(event, current);
-      }
+  }
+
+  function pointerEnd(event) {
+    const type = event.type;
+    if (drag?.id !== event.pointerId) return;
+    const current = drag;
+    if (!current.flying && type === 'pointerup' &&
+        Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) >= 8) {
+      compactFlight(event, current);
+    }
+    if (!current.flying) {
       drag = null;
-      if (!current.flying) return;
-      if (type === 'pointerup') {
-        const rect = stage.getBoundingClientRect();
-        const x = clamp(event.clientX - rect.left, rect.width);
-        const y = clamp(event.clientY - rect.top, rect.height);
-        current.bounds = rect;
-        const point = dragPosition(event, current);
-        palette.style.transform = translate(point.x, point.y);
-        if (x >= rect.width - 120 && y <= 84) {
-          placement.side = 'right';
-          placement.corner = true;
-        } else {
-          const left = x;
-          const right = rect.width - x;
-          const bottom = rect.height - y;
-          if (bottom < Math.min(left, right)) setDock('bottom', x / rect.width);
-          else setDock(left < right ? 'left' : 'right', y / rect.height);
-        }
+      return;
+    }
+    if (current.drop) return;
+    if (current.control !== grip && type === 'pointerup') {
+      suppressClick = current.control;
+      event.stopImmediatePropagation();
+    }
+    if (type === 'pointerup') {
+      const rect = stage.getBoundingClientRect();
+      const x = clamp(event.clientX - rect.left, rect.width);
+      const y = clamp(event.clientY - rect.top, rect.height);
+      current.bounds = rect;
+      current.next = dragPosition(event, current);
+      paintFlight(current, current.next);
+      const left = x < rect.width / 2;
+      const top = y < rect.height / 2;
+      if (Math.min(x, rect.width - x) <= Math.min(120, rect.width / 4) &&
+          Math.min(y, rect.height - y) <= Math.min(84, rect.height / 4)) {
+        placement.side = left ? 'left' : 'right';
+        placement.corner = top ? 'top' : 'bottom';
+      } else {
+        const bottom = rect.height - y;
+        if (bottom < Math.min(x, rect.width - x)) setDock('bottom', x / rect.width);
+        else setDock(left ? 'left' : 'right', y / rect.height);
       }
+    }
+    const recent = type === 'pointerup' && event.timeStamp - current.lastMove < 80;
+    current.drop = () => {
+      drag = null;
       const before = palette.getBoundingClientRect();
       palette.style.transform = '';
       delete palette.dataset.dragging;
-      const recent = type === 'pointerup' && event.timeStamp - current.lastMove < 80;
       settle(before, recent ? current.velocity : undefined);
-    });
+    };
+    if (!current.closing) current.drop();
+  }
+
+  for (const control of [grip, ...brushes]) {
+    control.addEventListener('pointerdown', pointerDown, true);
+    control.addEventListener('pointermove', pointerMove, true);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      control.addEventListener(type, pointerEnd, true);
+    }
+    control.addEventListener('click', event => {
+      if (suppressClick !== control || (!event.detail && !event.pointerType)) return;
+      suppressClick = null;
+      event.stopImmediatePropagation();
+    }, true);
   }
 
   grip.addEventListener('keydown', event => {
@@ -369,7 +420,7 @@ function bindPhotoPalette(get, stage) {
   const observer = new ResizeObserver(() => { if (!drag) place(); });
   observer.observe(stage);
   observer.observe(palette);
-  return { place, setCompact, isCompact: compact };
+  return { place, reopen, isCompact: compact };
 }
 
 export function createPhotoEditor({ bindAction, persist, share, laserState, connectLaser, openManualQuote, onClose }) {
@@ -759,7 +810,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   bindAction(adjustToggle, () => showSettings(brushSettings.hidden));
   for (const button of tools) bindAction(button, () => {
     if (palette.isCompact()) {
-      palette.setCompact(false);
+      palette.reopen();
       return;
     }
     if (tool === 'dimension' && button.dataset.brush === tool) {
@@ -852,7 +903,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
         showSettings(false);
         dialog.showModal();
         fit();
-        palette.setCompact(false, false);
+        palette.reopen(false);
         updateLaser();
       } catch (error) {
         releaseImage?.();

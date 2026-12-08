@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPhotoEditor } from './photo-editor.mjs';
 
-test('a deliberate palette drag compacts then reopens at either side or the bottom, with a compact corner shortcut', async () => {
+test('the palette folds at all four corners and can be moved even while compact', async () => {
   class Control extends EventTarget {
     attrs = new Map();
     dataset = {};
@@ -53,7 +53,7 @@ test('a deliberate palette drag compacts then reopens at either side or the bott
   });
   await editor.open({ id: 'photo', original: new Blob(['image']), strokes: [] });
   const grip = get('photo-palette-grip');
-  const pointer = (type, x, y) => grip.dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
+  const pointer = (type, x, y, control = grip) => control.dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
     { pointerId: 7, button: 0, clientX: x, clientY: y }));
   const start = () => {
     const box = palette.getBoundingClientRect();
@@ -92,6 +92,24 @@ test('a deliberate palette drag compacts then reopens at either side or the bott
   assert.equal(palette.dataset.side, 'right');
   assert.equal(palette.dataset.compact, 'true');
   assert.equal(pen.getAttribute('aria-label'), 'Espandi palette · Penna');
+  for (const [x, y, side, expectedTop] of [
+    [35, 40, 'left', '8px'],
+    [36, 614, 'left', '590px'],
+    [871, 613, 'right', '590px'],
+    [875, 36, 'right', '8px']
+  ]) {
+    const tile = palette.getBoundingClientRect();
+    pointer('pointerdown', tile.left + 20, tile.top + 16, pen);
+    pointer('pointermove', x, y, pen);
+    pointer('pointerup', x, y, pen);
+    pen.dispatchEvent(Object.assign(new Event('click'), { detail: 1 }));
+    assert.equal(palette.dataset.compact, 'true');
+    assert.equal(palette.dataset.side, side);
+    assert.equal(palette.style.top, expectedTop);
+  }
+  const tile = palette.getBoundingClientRect();
+  pointer('pointerdown', tile.left + 20, tile.top + 16, pen);
+  pointer('pointerup', tile.left + 20, tile.top + 16, pen);
   pen.dispatchEvent(new Event('click'));
   assert.equal(palette.dataset.compact, 'false');
   assert.equal(pen.getAttribute('aria-label'), undefined);
@@ -103,16 +121,23 @@ test('a deliberate palette drag compacts then reopens at either side or the bott
   const animations = [];
   window.matchMedia = () => ({ matches: false });
   palette.animate = frames => {
-    animations.push(frames);
-    return { finished: new Promise(() => {}), cancel() {} };
+    const animation = { frames, cancel() {} };
+    animation.finished = new Promise(resolve => { animation.finish = resolve; });
+    animations.push(animation);
+    return animation;
   };
   start();
   pointer('pointermove', 300, 360);
   pointer('pointerup', 125, 300);
+  assert.equal(animations.length, 1, 'the running close completes before settling');
+  const [closing] = animations;
+  assert.notEqual(closing.frames[0].clipPath, closing.frames.at(-1).clipPath);
+  closing.finish();
+  await Promise.resolve();
   assert.equal(palette.dataset.side, 'left');
   assert.equal(palette.dataset.compact, 'false');
-  assert.equal(animations.length, 1, 'release and expansion use the same timeline');
-  const [frames] = animations;
+  assert.equal(animations.length, 2, 'release and expansion use the same timeline');
+  const [, { frames }] = animations;
   assert.notEqual(frames[0].transform, frames.at(-1).transform);
   assert.notEqual(frames[0].clipPath, frames.at(-1).clipPath);
   assert.notEqual(frames[14].transform, frames.at(-1).transform);
