@@ -99,4 +99,22 @@ test('a deliberate palette drag compacts then reopens at either side or the bott
   grip.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'ArrowDown' }));
   assert.equal(palette.dataset.side, 'bottom');
   assert.equal(palette.dataset.compact, 'false');
+
+  const animations = [];
+  window.matchMedia = () => ({ matches: false });
+  palette.animate = frames => {
+    animations.push(frames);
+    return { finished: new Promise(() => {}), cancel() {} };
+  };
+  start();
+  pointer('pointermove', 300, 360);
+  pointer('pointerup', 125, 300);
+  assert.equal(palette.dataset.side, 'left');
+  assert.equal(palette.dataset.compact, 'false');
+  assert.equal(animations.length, 1, 'release and expansion use the same timeline');
+  const [frames] = animations;
+  assert.notEqual(frames[0].transform, frames.at(-1).transform);
+  assert.notEqual(frames[0].clipPath, frames.at(-1).clipPath);
+  assert.notEqual(frames[14].transform, frames.at(-1).transform);
+  assert.notEqual(frames[14].clipPath, frames[0].clipPath);
 });

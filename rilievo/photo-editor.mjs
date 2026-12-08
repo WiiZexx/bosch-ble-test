@@ -142,6 +142,7 @@ function bindPhotoPalette(get, stage) {
   const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const compact = () => palette.dataset.compact === 'true';
   const translate = (x, y) => `translate3d(${x}px, ${y}px, 0)`;
+  const bounded = (value, limit) => Math.max(-limit, Math.min(limit, value));
 
   function cancelAnimation() {
     animation?.cancel();
@@ -153,11 +154,11 @@ function bindPhotoPalette(get, stage) {
       finish();
       return;
     }
-    const frames = Array.from({ length: 31 }, (_, index) => {
-      const t = index / 30;
+    const frames = Array.from({ length: 49 }, (_, index) => {
+      const t = index / 48;
       const elapsed = t * duration / 1000;
-      const travel = index === 30 ? 1 :
-        1 - Math.exp(-14 * elapsed) * (Math.cos(22 * elapsed) + 14 / 22 * Math.sin(22 * elapsed));
+      const travel = index === 48 ? 1 :
+        1 - Math.exp(-13 * elapsed) * (Math.cos(15 * elapsed) + 13 / 15 * Math.sin(15 * elapsed));
       return { ...frameAt(t, travel), offset: t };
     });
     const current = palette.animate(frames, { duration, fill: 'both' });
@@ -198,7 +199,7 @@ function bindPhotoPalette(get, stage) {
     }
   }
 
-  function expand(before, animate) {
+  function expand(before, animate, origin = before, velocity = { x: 0, y: 0 }) {
     showCompact(false);
     place();
     if (!before || !animate) return;
@@ -209,13 +210,18 @@ function bindPhotoPalette(get, stage) {
       clamp(after.top + after.height - before.top - before.height, after.height),
       clamp(before.left - after.left, after.width)
     ];
-    spring((_, travel) => {
-      const revealed = Math.max(0, 1 - travel);
+    const dx = origin.left - before.left;
+    const dy = origin.top - before.top;
+    const revealDelay = Math.min(.25, Math.hypot(dx, dy) / 650);
+    spring((t, travel) => {
+      const reveal = clamp((travel - revealDelay) / (1 - revealDelay), 1);
+      const carry = t === 1 ? 0 : t * .46 * Math.exp(-10 * t);
       return {
-        clipPath: `inset(${cut.map(amount => amount * revealed + 'px').join(' ')} round 25px)`,
-        opacity: .8 + .2 * Math.min(1, travel)
+        transform: translate(bounded(dx * (1 - travel) + velocity.x * carry, Math.abs(dx) + 7),
+          bounded(dy * (1 - travel) + velocity.y * carry, Math.abs(dy) + 7)),
+        clipPath: `inset(${cut.map(amount => amount * (1 - reveal) + 'px').join(' ')} round ${18 + 7 * reveal}px)`
       };
-    }, 350);
+    }, 460);
   }
 
   function setCompact(value, animate = true) {
@@ -237,16 +243,17 @@ function bindPhotoPalette(get, stage) {
     placement.corner = false;
   }
 
-  function settle(before) {
+  function settle(before, velocity) {
     place();
     const after = palette.getBoundingClientRect();
+    if (!placement.corner) {
+      expand(after, true, before, velocity);
+      return;
+    }
     const dx = before.left - after.left;
     const dy = before.top - after.top;
     const bounce = (offset, t) => t <= 1 ? offset * (1 - t) : -Math.sign(offset) * Math.min(5, Math.abs(offset) * (t - 1));
-    const finish = () => {
-      if (placement.corner) showCompact(true, true);
-      else expand(palette.getBoundingClientRect(), true);
-    };
+    const finish = () => showCompact(true, true);
     if (Math.hypot(dx, dy) < 2) finish();
     else spring((_, travel) => ({ transform: translate(bounce(dx, travel), bounce(dy, travel)) }), 300, finish);
   }
@@ -260,6 +267,7 @@ function bindPhotoPalette(get, stage) {
   }
 
   function compactFlight(event, current) {
+    cancelAnimation();
     palette.dataset.dragging = 'true';
     showCompact(true);
     palette.style.left = margin + 'px';
@@ -271,19 +279,19 @@ function bindPhotoPalette(get, stage) {
     const point = dragPosition(event, current);
     palette.style.transform = translate(point.x, point.y);
     if (body.animate && !reducedMotion()) {
-      body.animate([{ opacity: .42, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }],
-        { duration: 130, easing: 'ease-out' });
+      body.animate([{ opacity: .72, transform: 'scale(.88)' }, { opacity: 1, transform: 'none' }],
+        { duration: 145, easing: 'cubic-bezier(.2,.8,.25,1)' });
     }
   }
 
   grip.addEventListener('pointerdown', event => {
     if (drag || event.button > 0) return;
     event.preventDefault();
-    cancelAnimation();
     drag = {
       id: event.pointerId,
       start: { x: event.clientX, y: event.clientY },
-      bounds: stage.getBoundingClientRect()
+      bounds: stage.getBoundingClientRect(),
+      velocity: { x: 0, y: 0 }
     };
     grip.setPointerCapture(event.pointerId);
   });
@@ -294,7 +302,17 @@ function bindPhotoPalette(get, stage) {
       if (Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) < 8) return;
       compactFlight(event, current);
     }
-    current.next = dragPosition(event, current);
+    const next = dragPosition(event, current);
+    const dt = event.timeStamp - current.lastMove;
+    if (current.next && dt > 0) {
+      const weight = 1 - Math.exp(-dt / 34);
+      for (const axis of ['x', 'y']) {
+        const speed = bounded((next[axis] - current.next[axis]) * 1000 / dt, 950);
+        current.velocity[axis] += (speed - current.velocity[axis]) * weight;
+      }
+    }
+    current.next = next;
+    current.lastMove = event.timeStamp;
     if (current.frame) return;
     current.frame = requestAnimationFrame(() => {
       if (drag !== current) return;
@@ -333,7 +351,8 @@ function bindPhotoPalette(get, stage) {
       const before = palette.getBoundingClientRect();
       palette.style.transform = '';
       delete palette.dataset.dragging;
-      settle(before);
+      const recent = type === 'pointerup' && event.timeStamp - current.lastMove < 80;
+      settle(before, recent ? current.velocity : undefined);
     });
   }
 
