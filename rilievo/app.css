@@ -594,12 +594,16 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   background: linear-gradient(180deg, var(--light), var(--tip) 53%, #101a21);
   clip-path: polygon(0 50%, 70% 8%, 100% 0, 100% 100%, 70% 92%);
 }
+.photo-brushes [data-brush="pen"] i {
+  clip-path: polygon(0 50%, 19% 14%, 29% 0, 100% 0, 100% 100%, 29% 100%, 19% 86%);
+}
 .photo-brushes [data-brush="pencil"] i {
   --body: #7f705c;
   --light: #b7ad99;
   --tip: #ceb887;
   --band: #716958;
   --shaft: 12px;
+  clip-path: polygon(0 50%, 23% 0, 100% 0, 100% 100%, 23% 100%);
 }
 .photo-brushes [data-brush="pencil"] i::before {
   background: linear-gradient(90deg, #37424b 0 24%, #bda886 24% 100%);
@@ -618,6 +622,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   --light: #87939e;
   --band: #b5a685;
   --shaft: 15px;
+  clip-path: polygon(0 50%, 16% 1%, 30% 20%, 36% 0, 100% 0, 100% 100%, 36% 100%, 30% 80%, 16% 99%);
 }
 .photo-brushes [data-brush="fountain"] i::before {
   background: linear-gradient(180deg, #dbd3bc, #9e8960 48%, #5e4d3a 52%, #b4a286);

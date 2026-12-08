@@ -1,5 +1,5 @@
 // Increase the version whenever the files in the survey shell change.
-const cacheVersion = '30';
+const cacheVersion = '31';
 const cachePrefix = 'bosch-rilievo-' + self.registration.scope + '-';
 const cacheName = cachePrefix + cacheVersion;
 const home = new URL('./index.html', self.registration.scope).href;
