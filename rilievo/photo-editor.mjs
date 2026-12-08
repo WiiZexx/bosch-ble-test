@@ -82,6 +82,70 @@ export async function renderAnnotatedPhoto(photo) {
   }, 'image/jpeg', 0.9));
 }
 
+function bindPhotoPalette(get, stage, bindAction) {
+  const palette = get('photo-palette');
+  const panel = get('photo-palette-body');
+  const toggle = get('photo-palette-toggle');
+  const grip = get('photo-palette-grip');
+  const margin = 8;
+  const placement = { x: 1, y: 0.45 };
+  let drag;
+  const span = () => ({
+    x: Math.max(0, stage.clientWidth - palette.offsetWidth - 2 * margin),
+    y: Math.max(0, stage.clientHeight - palette.offsetHeight - 2 * margin)
+  });
+  const position = bounds => ({ x: placement.x * bounds.x, y: placement.y * bounds.y });
+
+  function place() {
+    const { x, y } = position(span());
+    palette.style.left = (margin + x) + 'px';
+    palette.style.top = (margin + y) + 'px';
+    palette.style.right = 'auto';
+  }
+
+  function move(x, y, bounds) {
+    const fit = (value, limit, fallback) => limit ? Math.max(0, Math.min(1, value / limit)) : fallback;
+    placement.x = fit(x, bounds.x, placement.x);
+    placement.y = fit(y, bounds.y, placement.y);
+    place();
+  }
+
+  bindAction(toggle, () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    toggle.textContent = panel.hidden ? 'Strumenti' : 'Riduci';
+    place();
+  });
+  grip.addEventListener('pointerdown', event => {
+    if (drag || event.button > 0) return;
+    event.preventDefault();
+    const start = position(span());
+    drag = { id: event.pointerId, x: start.x - event.clientX, y: start.y - event.clientY };
+    grip.setPointerCapture(event.pointerId);
+  });
+  grip.addEventListener('pointermove', event => {
+    if (drag?.id === event.pointerId) move(drag.x + event.clientX, drag.y + event.clientY, span());
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    grip.addEventListener(type, event => {
+      if (drag?.id === event.pointerId) drag = null;
+    });
+  }
+  grip.addEventListener('keydown', event => {
+    const shifts = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] };
+    const delta = shifts[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    const bounds = span();
+    const { x, y } = position(bounds);
+    move(x + delta[0], y + delta[1], bounds);
+  });
+  const observer = new ResizeObserver(place);
+  observer.observe(stage);
+  observer.observe(palette);
+  return place;
+}
+
 export function createPhotoEditor({ bindAction, persist, share }) {
   const get = id => document.getElementById(id);
   const dialog = get('photo-editor');
@@ -89,6 +153,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
   const stage = get('photo-stage');
   const ink = document.createElement('canvas');
   const tools = [...get('photo-tools').querySelectorAll('[data-brush]')];
+  const swatches = [...get('photo-swatches').querySelectorAll('[data-swatch]')];
   const width = get('photo-width');
   const opacity = get('photo-opacity');
   const color = get('photo-color');
@@ -101,6 +166,14 @@ export function createPhotoEditor({ bindAction, persist, share }) {
   let redo = [];
   let frame;
   const settings = new Map();
+  const placePalette = bindPhotoPalette(get, stage, bindAction);
+
+  function updateSwatches() {
+    for (const button of swatches) {
+      button.disabled = tool === 'eraser';
+      button.setAttribute('aria-pressed', String(!button.disabled && button.dataset.swatch === color.value));
+    }
+  }
 
   function choose(next) {
     if (tool && width.value) settings.set(tool, [width.value, opacity.value, color.value]);
@@ -111,6 +184,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
     color.value = tint;
     opacity.disabled = color.disabled = tool === 'eraser';
     for (const button of tools) button.setAttribute('aria-pressed', String(button.dataset.brush === tool));
+    updateSwatches();
   }
 
   function draw() {
@@ -204,6 +278,11 @@ export function createPhotoEditor({ bindAction, persist, share }) {
     }
   });
   for (const button of tools) bindAction(button, () => choose(button.dataset.brush));
+  for (const button of swatches) bindAction(button, () => {
+    color.value = button.dataset.swatch;
+    updateSwatches();
+  });
+  color.addEventListener('input', updateSwatches);
   bindAction(get('photo-undo'), () => {
     if (!photo.strokes.length) return;
     redo.push(photo.strokes.at(-1));
@@ -237,6 +316,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
       choose(tool);
       dialog.showModal();
       fit();
+      placePalette();
     }
   };
 }

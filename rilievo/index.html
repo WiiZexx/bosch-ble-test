@@ -268,25 +268,48 @@
       <h2 id="photo-title">Annota foto</h2>
       <button id="photo-close" class="button" type="button">Fine</button>
     </header>
-    <div class="photo-tools" id="photo-tools" role="group" aria-label="Strumenti foto">
-      <button class="button" type="button" data-brush="pen">Penna</button>
-      <button class="button" type="button" data-brush="pencil">Matita</button>
-      <button class="button" type="button" data-brush="marker">Pennarello</button>
-      <button class="button" type="button" data-brush="fountain">Stilografica</button>
-      <button class="button" type="button" data-brush="highlight">Evidenziatore</button>
-      <button class="button" type="button" data-brush="line">Linea</button>
-      <button class="button" type="button" data-brush="eraser">Gomma</button>
-      <button id="photo-undo" class="button" type="button">Annulla</button>
-      <button id="photo-redo" class="button" type="button">Ripristina</button>
+    <div id="photo-stage">
+      <canvas id="photo-canvas" aria-label="Foto da annotare"></canvas>
+      <aside id="photo-palette" aria-label="Palette di annotazione">
+        <div class="photo-palette-handle">
+          <button id="photo-palette-grip" class="button" type="button" aria-label="Sposta palette con trascinamento o tasti freccia">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h8M8 12h8M8 18h8"/></svg>
+          </button>
+          <button id="photo-palette-toggle" class="button" type="button" aria-controls="photo-palette-body" aria-expanded="false">Strumenti</button>
+        </div>
+        <div id="photo-palette-body" hidden>
+          <div class="photo-brushes" id="photo-tools" role="group" aria-label="Pennelli">
+            <button class="button" type="button" data-brush="pen">Penna</button>
+            <button class="button" type="button" data-brush="pencil">Matita</button>
+            <button class="button" type="button" data-brush="marker">Pennarello</button>
+            <button class="button" type="button" data-brush="fountain">Stilografica</button>
+            <button class="button" type="button" data-brush="highlight">Evidenziatore</button>
+            <button class="button" type="button" data-brush="line">Linea</button>
+            <button class="button" type="button" data-brush="eraser">Gomma</button>
+          </div>
+          <div id="photo-swatches" class="photo-swatches" role="group" aria-label="Colori rapidi">
+            <button class="button" type="button" data-swatch="#22272e" style="--swatch:#22272e" aria-label="Nero"></button>
+            <button class="button" type="button" data-swatch="#ef3434" style="--swatch:#ef3434" aria-label="Rosso"></button>
+            <button class="button" type="button" data-swatch="#f4d231" style="--swatch:#f4d231" aria-label="Giallo"></button>
+            <button class="button" type="button" data-swatch="#21a478" style="--swatch:#21a478" aria-label="Verde"></button>
+            <button class="button" type="button" data-swatch="#287de0" style="--swatch:#287de0" aria-label="Blu"></button>
+            <input id="photo-color" type="color" value="#ef3434" aria-label="Colore personalizzato">
+          </div>
+          <div class="photo-sliders">
+            <label>Spessore <input id="photo-width" type="range" min="1" max="40" value="4"></label>
+            <label>Opacità <input id="photo-opacity" type="range" min="10" max="100" value="100"></label>
+          </div>
+          <div class="photo-history">
+            <button id="photo-undo" class="button" type="button">Annulla</button>
+            <button id="photo-redo" class="button" type="button">Ripristina</button>
+          </div>
+        </div>
+      </aside>
     </div>
-    <div id="photo-stage"><canvas id="photo-canvas" aria-label="Foto da annotare"></canvas></div>
-    <div class="photo-tools">
-      <label>Colore <input id="photo-color" type="color" value="#ef3434"></label>
-      <label>Spessore <input id="photo-width" type="range" min="1" max="40" value="4"></label>
-      <label>Opacità <input id="photo-opacity" type="range" min="10" max="100" value="100"></label>
+    <footer class="photo-footer">
+      <p id="photo-status" role="status"></p>
       <button id="photo-save" class="button" type="button">Salva originale in Foto</button>
-    </div>
-    <p id="photo-status" role="status"></p>
+    </footer>
   </dialog>
 </body>
 </html>

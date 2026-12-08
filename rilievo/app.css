@@ -436,7 +436,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   inline-size: min(94vw, 46rem);
   overflow: clip;
 }
-.collection-controls, .collection-pages, .photo-tools {
+.collection-controls, .collection-pages {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -456,7 +456,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
 #collection-status, #photo-status { min-block-size: 1.1em; margin-bottom: 0; }
 .photo-dialog[open] {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: .45rem;
   inline-size: min(96vw, 76rem);
   block-size: min(92dvh, 60rem);
@@ -464,6 +464,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   overflow: clip;
 }
 #photo-stage {
+  position: relative;
   display: grid;
   place-items: center;
   min-block-size: 0;
@@ -473,11 +474,56 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   overflow: clip;
 }
 #photo-canvas { display: block; touch-action: none; }
-.photo-tools label { display: inline-flex; gap: .25rem; align-items: center; font-size: .82rem; }
-.photo-tools input[type="range"] { inline-size: 5rem; touch-action: none; }
-.photo-tools input[type="color"] { inline-size: 2rem; padding: 0; }
+.photo-footer { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.photo-footer > p { margin: 0; }
+.photo-footer > button { margin-inline-start: auto; }
+#photo-palette {
+  position: absolute;
+  inset: .5rem .5rem auto auto;
+  max-inline-size: calc(100% - 1rem);
+  padding: .3rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  touch-action: none;
+}
+.photo-palette-handle { display: flex; align-items: center; gap: .3rem; }
+#photo-palette-grip { display: grid; place-items: center; min-inline-size: 44px; padding: 0; cursor: grab; }
+#photo-palette-grip:active { cursor: grabbing; }
+#photo-palette-grip svg { inline-size: 20px; block-size: 20px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#photo-palette-toggle { flex: 1; }
+#photo-palette-body:not([hidden]) { display: grid; gap: .35rem; padding-top: .35rem; inline-size: 15rem; max-inline-size: 100%; }
+.photo-brushes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .22rem; }
+.photo-brushes button, .photo-history button { padding: .25rem .25rem; font-size: .77rem; }
+.photo-swatches, .photo-history { display: flex; align-items: center; gap: .22rem; }
+.photo-swatches button { flex: 1; min-inline-size: 0; padding: 0; }
+.photo-swatches button::after {
+  content: '';
+  display: block;
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+  background: var(--swatch);
+}
+.photo-history button { flex: 1; }
+.photo-sliders { display: grid; gap: .15rem; }
+.photo-sliders label { display: flex; justify-content: space-between; align-items: center; gap: .25rem; font-size: .8rem; }
+.photo-sliders input { inline-size: 55%; min-block-size: 26px; padding: 0; touch-action: none; }
+#photo-color { inline-size: 2rem; padding: .15rem; }
+@media (orientation: landscape) and (max-height: 640px) {
+  #photo-palette-body:not([hidden]) {
+    inline-size: 24rem;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+  .photo-brushes { grid-row: span 3; }
+}
 @media (max-width: 640px) {
   .topbar { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
   .project-controls { justify-content: stretch; }
-  .collection-card, .photo-tools .button { padding: .25rem .4rem; }
+  .collection-card { padding: .25rem .4rem; }
 }
