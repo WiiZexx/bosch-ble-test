@@ -267,9 +267,7 @@
     <header class="dialog-heading">
       <h2 id="photo-title">Annota foto</h2>
       <div class="photo-header-actions">
-        <button id="photo-palette-shortcut" class="button primary" type="button" aria-controls="photo-palette-body" aria-expanded="true">
-          Pennelli <span id="photo-active-brush">Penna</span>
-        </button>
+        <span id="photo-active-brush">Penna</span>
         <button id="photo-close" class="button" type="button">Fine</button>
       </div>
     </header>
@@ -280,17 +278,20 @@
           <button id="photo-palette-grip" class="button" type="button" aria-label="Sposta palette con trascinamento o tasti freccia">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h8M8 12h8M8 18h8"/></svg>
           </button>
-          <button id="photo-palette-toggle" class="button" type="button" aria-controls="photo-palette-body" aria-expanded="true">Riduci</button>
         </div>
         <div id="photo-palette-body">
+          <div class="photo-history">
+            <button id="photo-undo" class="button" type="button" aria-label="Annulla" title="Annulla"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-2"/></svg></button>
+            <button id="photo-redo" class="button" type="button" aria-label="Ripristina" title="Ripristina"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg></button>
+          </div>
           <div class="photo-brushes" id="photo-tools" role="group" aria-label="Pennelli">
-            <button class="button" type="button" data-brush="pen"><span>Penna</span></button>
-            <button class="button" type="button" data-brush="pencil"><span>Matita</span></button>
-            <button class="button" type="button" data-brush="marker"><span>Pennarello</span></button>
-            <button class="button" type="button" data-brush="fountain"><span>Stilografica</span></button>
-            <button class="button" type="button" data-brush="highlight"><span>Evidenzia</span></button>
-            <button class="button" type="button" data-brush="line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 14-14M5 16v3h3m8-14h3v3"/></svg><span>Linea</span></button>
-            <button class="button" type="button" data-brush="eraser"><span>Gomma</span></button>
+            <button class="button" type="button" data-brush="pen" title="Penna"><i aria-hidden="true"></i><span class="sr-only">Penna</span></button>
+            <button class="button" type="button" data-brush="pencil" title="Matita"><i aria-hidden="true"></i><span class="sr-only">Matita</span></button>
+            <button class="button" type="button" data-brush="marker" title="Pennarello"><i aria-hidden="true"></i><span class="sr-only">Pennarello</span></button>
+            <button class="button" type="button" data-brush="fountain" title="Stilografica"><i aria-hidden="true"></i><span class="sr-only">Stilografica</span></button>
+            <button class="button" type="button" data-brush="highlight" title="Evidenziatore"><i aria-hidden="true"></i><span class="sr-only">Evidenziatore</span></button>
+            <button class="button" type="button" data-brush="eraser" title="Gomma"><i aria-hidden="true"></i><span class="sr-only">Gomma</span></button>
+            <button class="button" type="button" data-brush="line" title="Righello · traccia una linea dritta"><i aria-hidden="true"></i><span class="sr-only">Righello</span></button>
           </div>
           <div id="photo-swatches" class="photo-swatches" role="group" aria-label="Colori rapidi">
             <button class="button" type="button" data-swatch="#22272e" style="--swatch:#22272e" aria-label="Nero"></button>
@@ -302,15 +303,11 @@
           </div>
           <button id="photo-adjust-toggle" class="button" type="button" aria-controls="photo-brush-settings" aria-expanded="false">
             <span id="photo-stroke-sample" aria-hidden="true"></span>
-            <span>Regola tratto</span>
+            <span class="sr-only">Regola tratto</span>
           </button>
           <div id="photo-brush-settings" class="photo-sliders" hidden>
             <label>Spessore <input id="photo-width" type="range" min="1" max="40" value="4"></label>
             <label>Opacità <input id="photo-opacity" type="range" min="10" max="100" value="100"></label>
-          </div>
-          <div class="photo-history">
-            <button id="photo-undo" class="button" type="button">Annulla</button>
-            <button id="photo-redo" class="button" type="button">Ripristina</button>
           </div>
         </div>
       </aside>

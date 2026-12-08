@@ -82,11 +82,8 @@ export async function renderAnnotatedPhoto(photo) {
   }, 'image/jpeg', 0.9));
 }
 
-function bindPhotoPalette(get, stage, bindAction) {
+function bindPhotoPalette(get, stage) {
   const palette = get('photo-palette');
-  const panel = get('photo-palette-body');
-  const toggle = get('photo-palette-toggle');
-  const shortcut = get('photo-palette-shortcut');
   const grip = get('photo-palette-grip');
   const margin = 8;
   const placement = { x: 1, y: 0.45 };
@@ -103,6 +100,7 @@ function bindPhotoPalette(get, stage, bindAction) {
     palette.style.left = (margin + x) + 'px';
     palette.style.top = (margin + y) + 'px';
     palette.style.right = 'auto';
+    palette.dataset.side = placement.x < 0.5 ? 'left' : 'right';
   }
 
   function move(x, y, bounds) {
@@ -112,30 +110,17 @@ function bindPhotoPalette(get, stage, bindAction) {
     place();
   }
 
-  function animateChange(before, resize = false) {
+  function dock() {
+    const before = palette.getBoundingClientRect();
+    placement.x = placement.x < 0.5 ? 0 : 1;
+    place();
     if (!palette.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const after = palette.getBoundingClientRect();
-    if (!before.width || !after.width || !before.height || !after.height) return;
-    const scale = resize ? ' scale(' + before.width / after.width + ', ' + before.height / after.height + ')' : '';
     animation = palette.animate([
-      { transform: 'translate(' + (before.left - after.left) + 'px, ' + (before.top - after.top) + 'px)' + scale },
+      { transform: 'translateX(' + (before.left - after.left) + 'px)' },
       { transform: 'none' }
-    ], { duration: resize ? 185 : 215, easing: 'cubic-bezier(.16,.78,.26,1)' });
+    ], { duration: 230, easing: 'cubic-bezier(.16,.78,.26,1)' });
   }
-
-  function setExpanded(expanded) {
-    animation?.cancel();
-    const changed = panel.hidden === expanded;
-    const before = palette.getBoundingClientRect();
-    panel.hidden = !expanded;
-    for (const control of [toggle, shortcut]) control.setAttribute('aria-expanded', String(expanded));
-    toggle.textContent = expanded ? 'Riduci' : 'Strumenti';
-    place();
-    if (changed) animateChange(before, true);
-  }
-  const togglePanel = () => setExpanded(panel.hidden);
-  bindAction(toggle, togglePanel);
-  bindAction(shortcut, togglePanel);
   grip.addEventListener('pointerdown', event => {
     if (drag || event.button > 0) return;
     event.preventDefault();
@@ -151,33 +136,27 @@ function bindPhotoPalette(get, stage, bindAction) {
     grip.addEventListener(type, event => {
       if (drag?.id !== event.pointerId) return;
       drag = null;
-      if (event.type !== 'pointerup') return;
-      const bounds = span();
-      const { x, y } = position(bounds);
-      const edges = [
-        { distance: x, x: 0, y }, { distance: bounds.x - x, x: bounds.x, y },
-        { distance: y, x, y: 0 }, { distance: bounds.y - y, x, y: bounds.y }
-      ].filter(edge => edge.distance > 0 && edge.distance <= 36);
-      const nearest = edges.sort((a, b) => a.distance - b.distance)[0];
-      if (!nearest) return;
-      const before = palette.getBoundingClientRect();
-      move(nearest.x, nearest.y, bounds);
-      animateChange(before);
+      dock();
     });
   }
   grip.addEventListener('keydown', event => {
-    const shifts = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] };
+    const shifts = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] };
     const delta = shifts[event.key];
     if (!delta) return;
     event.preventDefault();
     const bounds = span();
     const { x, y } = position(bounds);
-    move(x + delta[0], y + delta[1], bounds);
+    if (delta[0]) {
+      placement.x = delta[0] < 0 ? 0 : 1;
+      place();
+    } else {
+      move(x, y + delta[1], bounds);
+    }
   });
   const observer = new ResizeObserver(place);
   observer.observe(stage);
   observer.observe(palette);
-  return () => setExpanded(true);
+  return place;
 }
 
 export function createPhotoEditor({ bindAction, persist, share }) {
@@ -203,7 +182,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
   let redo = [];
   let frame;
   const settings = new Map();
-  const openPalette = bindPhotoPalette(get, stage, bindAction);
+  const placePalette = bindPhotoPalette(get, stage);
 
   function showSettings(visible) {
     brushSettings.hidden = !visible;
@@ -384,7 +363,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
       showSettings(false);
       dialog.showModal();
       fit();
-      openPalette();
+      placePalette();
     }
   };
 }
