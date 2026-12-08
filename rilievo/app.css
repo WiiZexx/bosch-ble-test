@@ -517,6 +517,10 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
 .photo-footer > p { margin: 0; }
 .photo-footer > button { margin-inline-start: auto; }
 .photo-footer > button + button { margin-inline-start: 0; }
+@media (max-width: 640px) {
+  .photo-footer { flex-wrap: wrap; gap: .3rem; }
+  .photo-footer > p { flex: 1 0 100%; }
+}
 .photo-header-actions { display: flex; flex: 0 0 auto; align-items: center; gap: .4rem; }
 #photo-active-brush {
   color: var(--action-ink);
@@ -563,6 +567,7 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
   cursor: grab;
 }
 #photo-palette-grip:active { cursor: grabbing; }
+#photo-palette[data-dragging] { will-change: transform; }
 #photo-palette-grip svg, .photo-history svg {
   inline-size: 18px;
   block-size: 18px;

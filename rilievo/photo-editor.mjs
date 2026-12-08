@@ -136,8 +136,15 @@ function bindPhotoPalette(get, stage) {
   const placement = { x: 1, y: 0.45 };
   let drag;
   let animation;
-  function spring(frames, duration = 390) {
+  function spring(frameAt, duration = 440) {
     if (!palette.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    const frames = Array.from({ length: 31 }, (_, index) => {
+      const t = index / 30;
+      const elapsed = t * duration / 1000;
+      const travel = index === 30 ? 1 :
+        1 - Math.exp(-13 * elapsed) * (Math.cos(22 * elapsed) + 13 / 22 * Math.sin(22 * elapsed));
+      return { ...frameAt(t, travel), offset: t };
+    });
     animation = palette.animate(frames, { duration, fill: 'both', easing: 'linear' });
     const current = animation;
     current.finished.then(() => {
@@ -172,12 +179,10 @@ function bindPhotoPalette(get, stage) {
     place();
     const after = palette.getBoundingClientRect();
     const dx = before.left - after.left;
-    spring([
-      { transform: `translateX(${dx}px)`, easing: 'cubic-bezier(.17,.79,.25,1)' },
-      { offset: .62, transform: `translateX(${-dx * .045}px)`, easing: 'ease-out' },
-      { offset: .84, transform: `translateX(${dx * .012}px)` },
-      { transform: 'none' }
-    ], 345);
+    if (Math.abs(dx) >= 1) spring((_, travel) => {
+      const shift = travel <= 1 ? dx * (1 - travel) : -Math.sign(dx) * Math.min(7, Math.abs(dx) * (travel - 1));
+      return { transform: `translate3d(${shift}px, 0, 0)` };
+    });
   }
   function applyCompact(compact) {
     palette.dataset.compact = String(compact);
@@ -203,12 +208,16 @@ function bindPhotoPalette(get, stage) {
     if (compact) {
       const dx = stageRect.right - margin - before.right;
       const dy = stageRect.top + margin - before.top;
-      const clip = `inset(0 0 ${Math.max(0, before.height - 52)}px ${Math.max(0, before.width - 57)}px round 17px)`;
-      const current = spring([
-        { transform: 'none', clipPath: 'inset(0 round 26px)', easing: 'cubic-bezier(.3,.1,.25,1)' },
-        { offset: .78, transform: `translate(${dx}px, ${dy - 4}px)`, clipPath: clip, opacity: .8 },
-        { transform: `translate(${dx}px, ${dy}px)`, clipPath: clip, opacity: .65 }
-      ], 280);
+      const bottom = Math.max(0, before.height - 52);
+      const left = Math.max(0, before.width - 57);
+      const current = spring((time, travel) => {
+        const reveal = Math.min(1, travel);
+        return {
+          transform: `translate3d(${dx * travel}px, ${dy * travel}px, 0)`,
+          clipPath: `inset(0 0 ${bottom * reveal}px ${left * reveal}px round ${26 - 9 * reveal}px)`,
+          opacity: 1 - Math.max(0, (time - .8) * 2)
+        };
+      }, 380);
       if (current) {
         current.finished.then(() => applyCompact(true), () => {});
         return;
@@ -218,29 +227,57 @@ function bindPhotoPalette(get, stage) {
     }
     applyCompact(false);
     const after = palette.getBoundingClientRect();
-    const clip = `inset(0 0 ${Math.max(0, after.height - before.height)}px ${Math.max(0, after.width - before.width)}px round 18px)`;
-    spring([
-      { clipPath: clip, transform: 'scale(.98)', easing: 'cubic-bezier(.21,.82,.32,1)' },
-      { offset: .66, clipPath: 'inset(0 round 26px)', transform: 'scale(1.025)' },
-      { offset: .84, clipPath: 'inset(0 round 26px)', transform: 'scale(.992)' },
-      { clipPath: 'inset(0 round 26px)', transform: 'none' }
-    ]);
+    const bottom = Math.max(0, after.height - before.height);
+    const left = Math.max(0, after.width - before.width);
+    spring((_, travel) => {
+      const hidden = Math.max(0, 1 - travel);
+      return {
+        clipPath: `inset(0 0 ${bottom * hidden}px ${left * hidden}px round ${26 - 8 * hidden}px)`,
+        transform: `scale(${1 + (travel - 1) * .10})`
+      };
+    });
+  }
+  function dragPosition(event, current) {
+    const clamp = (value, limit) => Math.max(0, Math.min(limit, value));
+    return {
+      x: clamp(current.start.x + event.clientX - current.pointer.x, current.bounds.x),
+      y: clamp(current.start.y + event.clientY - current.pointer.y, current.bounds.y)
+    };
   }
   grip.addEventListener('pointerdown', event => {
     if (drag || event.button > 0) return;
     event.preventDefault();
+    const visual = palette.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
     animation?.cancel();
-    const start = position(span());
-    drag = { id: event.pointerId, x: start.x - event.clientX, y: start.y - event.clientY };
+    const bounds = span();
+    const start = { x: visual.left - stageRect.left - margin, y: visual.top - stageRect.top - margin };
+    drag = { id: event.pointerId, bounds, start, base: position(bounds), pointer: { x: event.clientX, y: event.clientY }, next: start };
+    palette.dataset.dragging = 'true';
     grip.setPointerCapture(event.pointerId);
   });
   grip.addEventListener('pointermove', event => {
-    if (drag?.id === event.pointerId) move(drag.x + event.clientX, drag.y + event.clientY, span());
+    if (drag?.id !== event.pointerId) return;
+    const current = drag;
+    current.next = dragPosition(event, current);
+    if (current.frame) return;
+    current.frame = requestAnimationFrame(() => {
+      if (drag !== current) return;
+      current.frame = null;
+      const { x, y } = current.next;
+      palette.style.transform = `translate3d(${x - current.base.x}px, ${y - current.base.y}px, 0)`;
+      palette.dataset.side = x < current.bounds.x / 2 ? 'left' : 'right';
+    });
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     grip.addEventListener(type, event => {
       if (drag?.id !== event.pointerId) return;
+      const current = drag;
+      const point = type === 'pointerup' ? dragPosition(event, current) : current.next;
       drag = null;
+      palette.style.transform = '';
+      delete palette.dataset.dragging;
+      move(point.x, point.y, current.bounds);
       const rect = stage.getBoundingClientRect();
       if (event.type === 'pointerup' && event.clientX >= rect.right - 120 && event.clientY <= rect.top + 84) {
         setCompact(true);
@@ -263,13 +300,13 @@ function bindPhotoPalette(get, stage) {
       move(x, y + delta[1], bounds);
     }
   });
-  const observer = new ResizeObserver(place);
+  const observer = new ResizeObserver(() => { if (!drag) place(); });
   observer.observe(stage);
   observer.observe(palette);
   return { place, setCompact, isCompact: () => palette.dataset.compact === 'true' };
 }
 
-export function createPhotoEditor({ bindAction, persist, share, laserState, connectLaser, onClose }) {
+export function createPhotoEditor({ bindAction, persist, share, laserState, connectLaser, openManualQuote, onClose }) {
   const get = id => document.getElementById(id);
   const dialog = get('photo-editor');
   const canvas = get('photo-canvas');
@@ -285,6 +322,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   const strokeSample = get('photo-stroke-sample');
   const status = get('photo-status');
   const laserButton = get('photo-laser');
+  const manualButton = get('photo-manual-quote');
   const closeButton = get('photo-close');
   let photo;
   let image;
@@ -309,6 +347,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   function updateLaser() {
     if (!dialog.open) return;
     const phase = laserState();
+    manualButton.hidden = armedDimension === null;
     const wantsLaser = tool === 'dimension' || armedDimension !== null;
     laserButton.hidden = !wantsLaser || phase === 'listening';
     laserButton.disabled = ['unavailable', 'connecting', 'enabling'].includes(phase);
@@ -465,6 +504,14 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     updateLaser();
   }
 
+  function setDimensionValue(index, meters) {
+    photo.strokes = photo.strokes.map((stroke, i) => i === index ? { ...stroke, meters } : stroke);
+    armedDimension = null;
+    updateLaser();
+    save('Quota salvata · ' + formatMetres(meters));
+    draw();
+  }
+
   function nearestDimension(point) {
     const rect = canvas.getBoundingClientRect();
     const w = rect.width;
@@ -503,6 +550,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     const handle = editing?.points.findIndex(endpoint => separation(endpoint, start) <= 21) ?? -1;
     if (handle >= 0) {
       armedDimension = null;
+      updateLaser();
       handleDrag = { index: editingDimension, handle, points: [...editing.points] };
       return;
     }
@@ -599,6 +647,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
         } else {
           dimensionStart = last;
           armedDimension = null;
+          updateLaser();
           status.textContent = 'Punto A segnato. Tocca il punto B.';
         }
       }
@@ -669,6 +718,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     armedDimension = null;
     editingDimension = null;
     dimensionStart = undefined;
+    updateLaser();
     save();
     draw();
   });
@@ -681,6 +731,14 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   bindAction(closeButton, closePhoto);
   dialog.addEventListener('cancel', event => { event.preventDefault(); closePhoto(); });
   bindAction(laserButton, connectLaser);
+  bindAction(manualButton, () => {
+    const index = armedDimension;
+    if (index === null || closing) return;
+    const value = photo.strokes[index].meters;
+    armedDimension = null;
+    updateLaser();
+    openManualQuote(value, meters => setDimensionValue(index, meters), () => armDimension(index));
+  });
   dialog.addEventListener('close', () => {
     cancelHold();
     releaseImage?.();
@@ -704,11 +762,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     updateLaser,
     receiveMeasurement(meters) {
       if (!dialog.open || closing || armedDimension === null || laserState() !== 'listening' || !Number.isFinite(meters) || meters <= 0) return false;
-      photo.strokes = photo.strokes.map((stroke, index) => index === armedDimension ? { ...stroke, meters } : stroke);
-      armedDimension = null;
-      updateLaser();
-      save('Quota salvata · ' + formatMetres(meters));
-      draw();
+      setDimensionValue(armedDimension, meters);
       return true;
     },
     async open(record) {

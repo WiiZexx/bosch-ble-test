@@ -22,7 +22,7 @@ function query(request) {
   });
 }
 
-export function createCollections({ bindAction, getPlan, newPlan, openPlan, validatePlan, announce, laserState, connectLaser }) {
+export function createCollections({ bindAction, getPlan, newPlan, openPlan, validatePlan, announce, laserState, connectLaser, openManualQuote }) {
   const get = id => document.getElementById(id);
   const status = get('collection-status');
   const dialog = get('collections');
@@ -98,7 +98,7 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
   }
 
   const photoEditor = createPhotoEditor({
-    bindAction, share, laserState, connectLaser, onClose: () => { if (dialog.open) attempt(refresh)(); },
+    bindAction, share, laserState, connectLaser, openManualQuote, onClose: () => { if (dialog.open) attempt(refresh)(); },
     persist: record => {
       invalidateExport();
       return write(null, [{ ...record, strokes: record.strokes }]);

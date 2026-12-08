@@ -234,7 +234,7 @@ function openQuote(target, armOnOpen = false) {
     ? new Intl.NumberFormat('it-IT', { useGrouping: false, maximumFractionDigits: 5 }).format(target.value)
     : '';
   $('quote-status').textContent = armed ? 'Prendi una nuova misura sul Bosch. Sarà applicata a questa quota.' : '';
-  setQuoteKeypad(false);
+  setQuoteKeypad(useTouchKeypad && target.kind === 'photo');
   replaceQuoteDigits = true;
   quoteDialog.showModal();
   updateArmButton();
@@ -268,6 +268,8 @@ function enterQuoteKey(key) {
 }
 
 function updateArmButton() {
+  $('quote-arm').hidden = quote?.kind === 'photo';
+  if ($('quote-arm').hidden) return;
   $('quote-arm').disabled = phase !== 'listening';
   $('quote-arm').textContent = armed ? 'Annulla attesa' : 'Usa prossima misura Bosch';
   if (quote && !armed && !['listening', 'enabling'].includes(phase) && !$('quote-status').textContent) {
@@ -279,6 +281,12 @@ function applyQuote(value, laser) {
   const allowsZero = quote && (['sill', 'before', 'after', 'offset'].includes(quote.field) || quote.field.startsWith('gap:'));
   if (!quote || !Number.isFinite(value) || value < 0 || (value === 0 && !allowsZero)) {
     throw new Error('Inserisci una misura valida in metri.');
+  }
+  if (quote.kind === 'photo') {
+    quote.apply(value);
+    quote.cancel = null;
+    quoteDialog.close();
+    return;
   }
   const { kind, id, field, label } = quote;
   commit(next => {
@@ -412,9 +420,11 @@ bindAction($('quote-arm'), () => {
 });
 bindAction($('quote-cancel'), () => quoteDialog.close());
 quoteDialog.addEventListener('close', () => {
+  const cancel = quote?.cancel;
   quote = null;
   armed = false;
   updateArmButton();
+  cancel?.();
 });
 function manualQuote(event) {
   event.preventDefault();
@@ -975,6 +985,8 @@ if ('indexedDB' in window) {
       laserState: () => phase,
       connectLaser: () => phase === 'ready' ? bosch.enableSync() :
         connectionWasAttempted ? bosch.reselect() : bosch.connect(),
+      openManualQuote: (value, apply, cancel) =>
+        openQuote({ kind: 'photo', field: 'length', title: 'Quota sulla foto', label: 'Quota A–B', value, apply, cancel }),
       getPlan: () => JSON.parse(JSON.stringify(envelope())),
       newPlan: name => ({ name, project: createProject(), settings: { ...settings } }),
       openPlan: source => {
