@@ -8,28 +8,51 @@
 <body>
   <h1>Aggiorna Borin Rilievo</h1>
   <p id="status" role="status">Controllo la versione disponibile…</p>
-  <a href="./">Apri Borin Rilievo</a>
+  <a id="open" href="./?v=39" hidden>Apri Borin Rilievo</a>
   <script type="module">
+    const version = '39';
     const status = document.getElementById('status');
-    const open = () => location.replace('./');
+    const link = document.getElementById('open');
+    const workers = navigator.serviceWorker;
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    function controllerVersion() {
+      if (!workers.controller) return Promise.resolve(null);
+      return new Promise(resolve => {
+        const channel = new MessageChannel();
+        const finish = value => {
+          clearTimeout(timeout);
+          channel.port1.close();
+          resolve(value);
+        };
+        const timeout = setTimeout(() => finish(null), 300);
+        channel.port1.onmessage = event => finish(event.data);
+        workers.controller.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
+      });
+    }
+
     try {
-      const workers = navigator.serviceWorker;
-      const registration = await workers?.getRegistration();
-      if (!registration) {
-        open();
+      if (!workers) {
+        status.textContent = 'Apri la versione online di Borin Rilievo.';
+        link.hidden = false;
       } else {
-        workers.addEventListener('controllerchange', open, { once: true });
-        await registration.update();
-        const worker = registration.waiting || registration.installing;
-        if (worker) {
-          const activate = () => {
-            if (worker.state === 'installed') worker.postMessage({ type: 'SKIP_WAITING' });
-            if (worker.state === 'redundant') status.textContent = 'Aggiornamento non riuscito. Riprova con una connessione attiva.';
-          };
-          worker.addEventListener('statechange', activate);
-          activate();
-        } else {
-          open();
+        const registration = await workers.getRegistration() ||
+          await workers.register('./sw.js', { updateViaCache: 'none' });
+        const versionCheck = registration.update().catch(() => {});
+        const deadline = Date.now() + 18000;
+        while (Date.now() < deadline) {
+          registration.waiting?.postMessage({ type: 'SKIP_WAITING' });
+          const current = Number(await controllerVersion());
+          if (current >= Number(version)) {
+            status.textContent = 'Versione ' + current + ' pronta.';
+            link.hidden = false;
+            break;
+          }
+          await delay(250);
+        }
+        if (link.hidden) {
+          await Promise.race([versionCheck, delay(250)]);
+          status.textContent = 'Versione ' + version + ' non ancora attiva. Ricarica questa pagina con una connessione attiva.';
         }
       }
     } catch {

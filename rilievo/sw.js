@@ -1,5 +1,5 @@
 // Increase the version whenever the files in the survey shell change.
-const cacheVersion = '38';
+const cacheVersion = '39';
 const cachePrefix = 'bosch-rilievo-' + self.registration.scope + '-';
 const cacheName = cachePrefix + cacheVersion;
 const home = new URL('./index.html', self.registration.scope).href;
@@ -43,6 +43,7 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
+  if (event.data?.type === 'GET_VERSION') event.ports[0]?.postMessage(cacheVersion);
 });
 
 self.addEventListener('fetch', event => {
