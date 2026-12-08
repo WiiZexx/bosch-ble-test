@@ -368,19 +368,24 @@ function writeDxf(project, name, scene) {
   return utf8.encode(pairs.join('\r\n') + '\r\n');
 }
 
-function crc32(data) {
-  let remainder = 0xffffffff;
-  for (const byte of data) {
-    remainder ^= byte;
+const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
+    let remainder = byte;
     for (let bit = 0; bit < 8; bit += 1) {
       remainder = (remainder >>> 1) ^ ((remainder & 1) ? 0xedb88320 : 0);
     }
-  }
+    return remainder;
+});
+
+function crc32(data) {
+  let remainder = 0xffffffff;
+  for (const byte of data) remainder = (remainder >>> 8) ^ crcTable[(remainder ^ byte) & 255];
   return (remainder ^ 0xffffffff) >>> 0;
 }
 
 // Store the two already-small files directly in the ZIP to avoid a runtime compression dependency.
-function makeZip(entries) {
+export function makeZip(entries) {
+  const maxZipOffset = 0xffffffff;
+  if (entries.length >= 0xffff) throw new Error('Il progetto contiene troppi file per un unico ZIP.');
   const payload = [];
   const directory = [];
   let position = 0;
@@ -391,6 +396,7 @@ function makeZip(entries) {
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);
     local.setUint16(12, 33, true);
     local.setUint32(14, checksum, true);
     local.setUint32(18, bytes.length, true);
@@ -401,6 +407,7 @@ function makeZip(entries) {
     central.setUint32(0, 0x02014b50, true);
     central.setUint16(4, 20, true);
     central.setUint16(6, 20, true);
+    central.setUint16(8, 0x0800, true);
     central.setUint16(14, 33, true);
     central.setUint32(16, checksum, true);
     central.setUint32(20, bytes.length, true);
@@ -410,6 +417,7 @@ function makeZip(entries) {
     directory.push(central.buffer, filename);
     position += local.byteLength + filename.length + bytes.length;
     directoryLength += central.byteLength + filename.length;
+    if (position + directoryLength >= maxZipOffset) throw new Error('Il progetto supera il limite del formato ZIP.');
   }
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
@@ -420,7 +428,7 @@ function makeZip(entries) {
   return new Blob([...payload, ...directory, end.buffer], { type: 'application/zip' });
 }
 
-export function exportSurveyArchive(project, name = 'Rilievo', convertDwg) {
+export function surveyExportEntries(project, name = 'Rilievo', convertDwg) {
   const title = String(name).trim().slice(0, 60) || 'Rilievo';
   const filename = dxfText(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'rilievo';
   const scene = makeScene(project);
@@ -434,5 +442,10 @@ export function exportSurveyArchive(project, name = 'Rilievo', convertDwg) {
     { name: filename + '.pdf', bytes: writePdf(project, title, scene) },
     { name: filename + (dwg ? '.dwg' : '.dxf'), bytes: dwg ?? dxf }
   ];
+  return { filename, entries, cadFormat };
+}
+
+export function exportSurveyArchive(project, name, convertDwg) {
+  const { filename, entries, cadFormat } = surveyExportEntries(project, name, convertDwg);
   return { name: filename + '.zip', blob: makeZip(entries), files: entries.map(entry => entry.name), cadFormat };
 }

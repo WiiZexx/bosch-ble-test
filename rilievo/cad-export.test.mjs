@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addObstacle, addOpening, addWall, createProject, measureWall, setRoomHeight } from './geometry.mjs';
 import { exportSurveyArchive } from './cad-export.mjs';
+import { exportCollection, importCollection } from './collection-archive.mjs';
 
 const decoder = new TextDecoder();
 
@@ -42,6 +43,27 @@ function fixture() {
   setRoomHeight(project, 2.8);
   return project;
 }
+
+test('a project ZIP restores its plan, original photo and editable annotations', async () => {
+  const document = { name: 'Piano terra', project: fixture(), settings: { theme: 'dark' } };
+  const strokes = [{ tool: 'pencil', width: 0.02, opacity: 0.8, color: '#ff0011',
+    points: [{ x: 0.2, y: 0.3, pressure: 0.5 }] }];
+  const photo = { kind: 'photo', name: 'Parete.jpg', original: new Blob(['originale'], { type: 'image/jpeg' }), strokes };
+  const blob = await exportCollection({ name: 'San Montana' }, [{ kind: 'plan', document }, photo], {
+    dwg: async () => () => new TextEncoder().encode('AC1027'),
+    renderPhoto: async () => new Blob(['anteprima'], { type: 'image/jpeg' })
+  });
+  const files = await zipEntries(blob);
+  assert.ok(files.has('Planimetrie/001-piano-terra/piano-terra.dwg'));
+  assert.ok(files.has('Planimetrie/001-piano-terra/piano-terra.pdf'));
+  assert.ok(files.has('Foto/002/Annotata.jpg'));
+  const restored = await importCollection(blob, value => value);
+  assert.equal(restored.name, 'San Montana');
+  assert.deepEqual(restored.items[0].document, document);
+  assert.deepEqual(restored.items[1].strokes, strokes);
+  assert.equal(restored.items[1].original.type, 'image/jpeg');
+  assert.equal(await restored.items[1].original.text(), 'originale');
+});
 
 test('exports two correctly named and typed offline files', async () => {
   const archive = exportSurveyArchive(fixture(), 'Caffè (piano terra)');

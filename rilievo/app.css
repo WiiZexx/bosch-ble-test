@@ -172,7 +172,7 @@ input[type="text"] {
   user-select: text;
 }
 
-#room-name { max-inline-size: 16rem; }
+#room-name { max-inline-size: 16rem; min-inline-size: 0; inline-size: 100%; }
 
 .drawing-layout {
   display: grid;
@@ -430,4 +430,54 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
 
 @media (orientation: portrait) and (max-width: 430px) {
   .tool-rail { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .15rem; }
+}
+
+.collections-dialog {
+  inline-size: min(94vw, 46rem);
+  overflow: clip;
+}
+.collection-controls, .collection-pages, .photo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+.collection-controls input:not([hidden]) { flex: 1 1 12rem; min-inline-size: 0; }
+.collection-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .4rem;
+  margin: .55rem 0;
+}
+.collection-card { display: grid; text-align: start; gap: .12rem; min-inline-size: 0; }
+.collection-card strong, .photo-dialog h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.collection-card small, .collection-pages span { color: var(--muted); }
+.collection-pages { justify-content: flex-end; margin-top: .5rem; }
+#collection-status, #photo-status { min-block-size: 1.1em; margin-bottom: 0; }
+.photo-dialog[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  gap: .45rem;
+  inline-size: min(96vw, 76rem);
+  block-size: min(92dvh, 60rem);
+  max-block-size: 94dvh;
+  overflow: clip;
+}
+#photo-stage {
+  display: grid;
+  place-items: center;
+  min-block-size: 0;
+  min-inline-size: 0;
+  background: var(--background);
+  border-radius: .45rem;
+  overflow: clip;
+}
+#photo-canvas { display: block; touch-action: none; }
+.photo-tools label { display: inline-flex; gap: .25rem; align-items: center; font-size: .82rem; }
+.photo-tools input[type="range"] { inline-size: 5rem; touch-action: none; }
+.photo-tools input[type="color"] { inline-size: 2rem; padding: 0; }
+@media (max-width: 640px) {
+  .topbar { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+  .project-controls { justify-content: stretch; }
+  .collection-card, .photo-tools .button { padding: .25rem .4rem; }
 }

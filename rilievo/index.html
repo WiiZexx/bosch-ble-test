@@ -23,6 +23,7 @@
       <div class="project-controls" role="group" aria-label="Progetto">
         <label class="sr-only" for="room-name">Nome della stanza</label>
         <input id="room-name" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Nome della stanza" value="Stanza 1">
+        <button id="collections-open" class="button" type="button" aria-haspopup="dialog">Raccolte</button>
         <button id="project-open" class="button" type="button" aria-haspopup="dialog">Progetto</button>
         <button id="theme-toggle" class="button" type="button" aria-label="Tema scuro" aria-pressed="true" title="Passa al tema chiaro">Scuro</button>
       </div>
@@ -223,6 +224,69 @@
     </div>
     <p>Salva una copia .rilievo.json per riprendere il disegno. Su iPad, scegli “Salva su File” quando si apre il menu di condivisione.</p>
     <p id="install-help">Per collegare il Bosch su iPad, apri questo indirizzo in Bluefy. Se l’app dalla schermata Home non trova il Bluetooth, riapri la pagina in Bluefy.</p>
+  </dialog>
+  <dialog id="collections" class="collections-dialog" aria-labelledby="collections-title">
+    <header class="dialog-heading">
+      <h2 id="collections-title">Raccolte clienti</h2>
+      <button id="collections-close" class="button" type="button">Tavola</button>
+    </header>
+    <section id="collections-list-view">
+      <div class="collection-controls">
+        <input id="collection-name" type="text" maxlength="60" placeholder="Nome cliente" aria-label="Nome cliente" autocomplete="off">
+        <button id="collection-create" class="button primary" type="button">Nuovo progetto</button>
+        <button id="collection-import" class="button" type="button">Apri ZIP</button>
+        <input id="collection-file" type="file" accept=".zip,application/zip" hidden>
+      </div>
+      <div id="collection-list" class="collection-items" aria-label="Progetti"></div>
+    </section>
+    <section id="collection-detail" hidden>
+      <div class="collection-controls">
+        <button id="collection-back" class="button" type="button">Tutte le raccolte</button>
+        <button id="collection-plan" class="button primary" type="button">Nuova planimetria</button>
+        <button id="collection-current" class="button" type="button">Aggiungi tavola aperta</button>
+        <button id="collection-camera" class="button" type="button">Scatta foto</button>
+        <button id="collection-gallery" class="button" type="button">Importa foto</button>
+        <input id="collection-camera-file" type="file" accept="image/*" capture="environment" hidden>
+        <input id="collection-gallery-file" type="file" accept="image/*" multiple hidden>
+      </div>
+      <div id="collection-assets" class="collection-items" aria-label="Elementi del progetto"></div>
+      <div class="collection-controls">
+        <button id="collection-export" class="button" type="button">Prepara ZIP</button>
+        <button id="collection-save" class="button" type="button" disabled>Salva su dispositivo</button>
+        <button id="collection-share" class="button" type="button" disabled>Condividi</button>
+      </div>
+    </section>
+    <div class="collection-pages">
+      <button id="collection-prev" class="button" type="button">Indietro</button>
+      <span id="collection-page"></span>
+      <button id="collection-next" class="button" type="button">Avanti</button>
+    </div>
+    <p id="collection-status" role="status"></p>
+  </dialog>
+  <dialog id="photo-editor" class="photo-dialog" aria-labelledby="photo-title">
+    <header class="dialog-heading">
+      <h2 id="photo-title">Annota foto</h2>
+      <button id="photo-close" class="button" type="button">Fine</button>
+    </header>
+    <div class="photo-tools" id="photo-tools" role="group" aria-label="Strumenti foto">
+      <button class="button" type="button" data-brush="pen">Penna</button>
+      <button class="button" type="button" data-brush="pencil">Matita</button>
+      <button class="button" type="button" data-brush="marker">Pennarello</button>
+      <button class="button" type="button" data-brush="fountain">Stilografica</button>
+      <button class="button" type="button" data-brush="highlight">Evidenziatore</button>
+      <button class="button" type="button" data-brush="line">Linea</button>
+      <button class="button" type="button" data-brush="eraser">Gomma</button>
+      <button id="photo-undo" class="button" type="button">Annulla</button>
+      <button id="photo-redo" class="button" type="button">Ripristina</button>
+    </div>
+    <div id="photo-stage"><canvas id="photo-canvas" aria-label="Foto da annotare"></canvas></div>
+    <div class="photo-tools">
+      <label>Colore <input id="photo-color" type="color" value="#ef3434"></label>
+      <label>Spessore <input id="photo-width" type="range" min="1" max="40" value="4"></label>
+      <label>Opacità <input id="photo-opacity" type="range" min="10" max="100" value="100"></label>
+      <button id="photo-save" class="button" type="button">Salva originale in Foto</button>
+    </div>
+    <p id="photo-status" role="status"></p>
   </dialog>
 </body>
 </html>

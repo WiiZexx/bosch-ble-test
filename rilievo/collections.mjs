@@ -1,0 +1,283 @@
+import { createPhotoEditor } from './photo-editor.mjs';
+import { exportCollection, importCollection } from './collection-archive.mjs';
+
+function openDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('borin-rilievo-collections', 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('projects', { keyPath: 'id' });
+      request.result.createObjectStore('items', { keyPath: 'id' }).createIndex('collection', 'collection');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error('Chiudi le altre schede di Borin Rilievo per aprire le raccolte.'));
+  });
+}
+
+function query(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+const pageSize = 6;
+
+export function createCollections({ bindAction, getPlan, newPlan, openPlan, validatePlan, announce }) {
+  const get = id => document.getElementById(id);
+  const status = get('collection-status');
+  const dialog = get('collections');
+  let database;
+  let selected = null;
+  let activePlan = null;
+  let page = 0;
+  let renderId = 0;
+  let revision = 0;
+  let prepared = null;
+  let exporting = false;
+  const db = () => database ??= openDatabase().catch(error => {
+    database = null;
+    throw error;
+  });
+
+  async function write(project, items) {
+    const store = await db();
+    return new Promise((resolve, reject) => {
+      const tx = store.transaction(['projects', 'items'], 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error ?? new Error('Dati locali non disponibili.'));
+      if (project) tx.objectStore('projects').put(project);
+      for (const item of items) tx.objectStore('items').put(item);
+    });
+  }
+
+  async function readItems(id) {
+    const store = await db();
+    const items = await query(store.transaction('items').objectStore('items').index('collection').getAll(id));
+    return items.sort((a, b) => a.created - b.created);
+  }
+
+  function invalidateExport() {
+    revision++;
+    prepared = null;
+    get('collection-save').disabled = get('collection-share').disabled = true;
+  }
+
+  function download(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  async function share(blob, name, hint, output = status) {
+    try {
+      const files = typeof File === 'function' ? [new File([blob], name, { type: blob.type })] : [];
+      if (files.length && navigator.share && navigator.canShare?.({ files })) {
+        output.textContent = hint;
+        await navigator.share({ files });
+      } else {
+        download(blob, name);
+        output.textContent = 'File scaricato. Cercalo nella cartella Download.';
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') output.textContent = 'Condivisione non riuscita. Puoi salvare il file su dispositivo.';
+    }
+  }
+
+  function attempt(action) {
+    return async () => {
+      try { await action(); }
+      catch (error) { status.textContent = error.message || 'Operazione non riuscita.'; }
+    };
+  }
+
+  const photoEditor = createPhotoEditor({
+    bindAction, share,
+    persist: record => {
+      invalidateExport();
+      return write(null, [{ ...record, strokes: record.strokes }]);
+    }
+  });
+
+  function card(label, kind, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button collection-card';
+    const title = document.createElement('strong');
+    title.textContent = label;
+    const detail = document.createElement('small');
+    detail.textContent = kind;
+    button.append(title, detail);
+    bindAction(button, attempt(action));
+    return button;
+  }
+
+  async function refresh() {
+    const token = ++renderId;
+    const project = selected;
+    const store = await db();
+    const records = project ? await readItems(project.id) :
+      (await query(store.transaction('projects').objectStore('projects').getAll())).sort((a, b) => b.created - a.created);
+    if (token !== renderId) return;
+    const count = Math.max(1, Math.ceil(records.length / pageSize));
+    page = Math.min(page, count - 1);
+    get('collections-title').textContent = project?.name ?? 'Raccolte clienti';
+    get('collections-list-view').hidden = Boolean(project);
+    get('collection-detail').hidden = !project;
+    get('collection-prev').disabled = page === 0;
+    get('collection-next').disabled = page === count - 1;
+    get('collection-page').textContent = count > 1 ? (page + 1) + ' / ' + count : '';
+    get('collection-export').disabled = exporting || !records.length;
+    const list = get(project ? 'collection-assets' : 'collection-list');
+    const cards = records.slice(page * pageSize, (page + 1) * pageSize).map(item => {
+      if (!project) return card(item.name, 'Progetto', () => show(item));
+      if (item.kind === 'plan') return card(item.document.name, 'Planimetria', () => editPlan(item));
+      return card(item.name, 'Foto', () => photoEditor.open(item));
+    });
+    if (!cards.length) {
+      const empty = document.createElement('p');
+      empty.textContent = project ? 'Aggiungi una planimetria o una foto.' : 'Inserisci il nome del cliente per iniziare.';
+      cards.push(empty);
+    }
+    list.replaceChildren(...cards);
+  }
+
+  async function show(project = selected) {
+    if (selected?.id !== project?.id) invalidateExport();
+    selected = project;
+    page = 0;
+    status.textContent = '';
+    if (!dialog.open) dialog.showModal();
+    await refresh();
+  }
+
+  function record(collection, data) {
+    return { ...data, id: crypto.randomUUID(), collection: collection.id, created: Date.now() };
+  }
+
+  function editPlan(item) {
+    openPlan(item.document);
+    activePlan = { ...item };
+    dialog.close();
+  }
+
+  const bind = (id, action) => bindAction(get(id), attempt(action));
+  bind('collections-open', () => show());
+  bind('collections-close', () => dialog.close());
+  bind('collection-back', () => show(null));
+  bind('collection-prev', () => { page--; return refresh(); });
+  bind('collection-next', () => { page++; return refresh(); });
+  bind('collection-create', async () => {
+    const input = get('collection-name');
+    const name = input.value.trim().slice(0, 60);
+    if (!name) {
+      status.textContent = 'Inserisci il nome del cliente.';
+      input.focus({ preventScroll: true });
+      return;
+    }
+    const project = { id: crypto.randomUUID(), name, created: Date.now() };
+    await write(project, []);
+    input.value = '';
+    await show(project);
+    status.textContent = 'Progetto creato su questo iPad.';
+  });
+  bind('collection-plan', async () => {
+    const collection = selected;
+    const items = await readItems(collection.id);
+    if (collection !== selected) return;
+    const item = record(collection, { kind: 'plan', document: newPlan('Planimetria ' + (items.filter(item => item.kind === 'plan').length + 1)) });
+    await write(null, [item]);
+    invalidateExport();
+    if (collection === selected && dialog.open) editPlan(item);
+  });
+  bind('collection-current', async () => {
+    const collection = selected;
+    const item = record(collection, { kind: 'plan', document: getPlan() });
+    await write(null, [item]);
+    invalidateExport();
+    if (collection === selected && dialog.open) editPlan(item);
+  });
+  bind('collection-camera', () => get('collection-camera-file').click());
+  bind('collection-gallery', () => get('collection-gallery-file').click());
+  for (const id of ['collection-camera-file', 'collection-gallery-file']) {
+    get(id).addEventListener('change', attempt(async () => {
+      const input = get(id);
+      const files = [...input.files];
+      input.value = '';
+      if (!selected || !files.length) return;
+      const collection = selected;
+      const items = files.map(file => {
+        if (file.type && !file.type.startsWith('image/')) throw new Error('Seleziona un file immagine.');
+        return record(collection, { kind: 'photo', name: file.name || 'Foto.jpg', original: file, strokes: [] });
+      });
+      await write(null, items);
+      invalidateExport();
+      if (collection !== selected || !dialog.open) return;
+      await refresh();
+      status.textContent = 'Foto salvate su questo iPad.';
+      if (items.length === 1) await photoEditor.open(items[0]);
+    }));
+  }
+  bind('collection-import', () => get('collection-file').click());
+  get('collection-file').addEventListener('change', attempt(async () => {
+    const input = get('collection-file');
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    status.textContent = 'Apertura del pacchetto…';
+    const restored = await importCollection(file, validatePlan);
+    const project = { id: crypto.randomUUID(), name: restored.name, created: Date.now() };
+    await write(project, restored.items.map(item => record(project, item)));
+    await show(project);
+    status.textContent = 'Progetto recuperato dal file ZIP.';
+  }));
+  bind('collection-export', async () => {
+    const project = selected;
+    const startRevision = revision;
+    exporting = true;
+    get('collection-export').disabled = true;
+    status.textContent = 'Preparazione del pacchetto…';
+    try {
+      const blob = await exportCollection(project, await readItems(project.id));
+      if (project !== selected || startRevision !== revision) return;
+      const name = project.name.replace(/[<>:"/\\|?*\p{Cc}]/gu, '_') + '.zip';
+      prepared = { blob, name };
+      get('collection-save').disabled = get('collection-share').disabled = false;
+      const mb = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 }).format(blob.size / 1000000);
+      status.textContent = 'ZIP pronto · ' + (blob.size < 10000 ? Math.ceil(blob.size / 1000) + ' KB' : mb + ' MB');
+    } finally {
+      exporting = false;
+      await refresh();
+    }
+  });
+  bind('collection-save', () => {
+    if (!prepared) return;
+    download(prepared.blob, prepared.name);
+    status.textContent = 'Download avviato. Cerca il file in File → Download.';
+  });
+  bind('collection-share', () => {
+    if (prepared) return share(prepared.blob, prepared.name, 'Scegli una destinazione nel menu Apple.');
+  });
+  get('collection-name').addEventListener('keydown', event => {
+    if (event.key === 'Enter') get('collection-create').click();
+  });
+  get('collection-name').addEventListener('pointerup', event => {
+    if (event.pointerType === 'pen' && event.button <= 0) get('collection-name').focus({ preventScroll: true });
+  });
+
+  return {
+    open: attempt(show),
+    savePlan(document) {
+      if (!activePlan) return false;
+      invalidateExport();
+      activePlan = { ...activePlan, document };
+      write(null, [activePlan]).catch(error => announce('Salvataggio nella raccolta non riuscito. ' + error.message));
+      return true;
+    }
+  };
+}

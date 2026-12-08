@@ -39,6 +39,7 @@ const pointers = new Map();
 const undoStack = [];
 const redoStack = [];
 let project = createProject();
+let collections;
 let projectName = 'Nuovo rilievo';
 let settings = { ortho: true, grid: true, dimensions: true, theme: 'dark' };
 let tool = 'wall';
@@ -93,6 +94,7 @@ function envelope() {
 }
 
 function save() {
+  if (collections?.savePlan(JSON.parse(JSON.stringify(envelope())))) return true;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope()));
     return true;
@@ -952,3 +954,29 @@ chooseTool('wall');
 render();
 if (restoreMessage) announce(restoreMessage);
 requestAnimationFrame(() => view.fit(project));
+
+if ('indexedDB' in window) {
+  import('./collections.mjs').then(({ createCollections }) => {
+    collections = createCollections({
+      bindAction, announce, validatePlan: documentFrom,
+      getPlan: () => JSON.parse(JSON.stringify(envelope())),
+      newPlan: name => ({ name, project: createProject(), settings: { ...settings } }),
+      openPlan: source => {
+        const restored = documentFrom(source);
+        project = restored.project;
+        projectName = restored.name;
+        settings = restored.settings;
+        $('room-name').value = projectName;
+        selection = null;
+        undoStack.length = redoStack.length = 0;
+        $('clear-project').hidden = true;
+        chooseTool('wall');
+        view.fit(project);
+        render();
+      }
+    });
+    collections.open();
+  }).catch(error => announce('Raccolte non disponibili. ' + error.message));
+} else {
+  bindAction($('collections-open'), () => announce('Lo spazio per le raccolte non è disponibile in questo browser.'));
+}
