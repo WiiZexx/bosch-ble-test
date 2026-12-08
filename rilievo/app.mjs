@@ -1,6 +1,6 @@
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
-  moveCorner, moveObstacle, moveObstacleHandle, moveOpening, obstacleHandles, obstaclesInside, openingSegments, pasteObstacles, setDoorSwing,
+  moveCorner, moveObstacle, moveObstacleHandle, moveOpening, moveWall, obstacleHandles, obstaclesInside, openingSegments, pasteObstacles, setDoorSwing,
   measureObstacleClearance, obstacleWallClearances,
   removeEntity, roomArea, setRoomHeight, snapPoint, snapStrokeToObstacle, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
@@ -111,9 +111,9 @@ function commit(operation, message) {
 }
 
 function refreshPlan() {
-  $('copy-shapes').hidden = !project.obstacles.some(item =>
+  $('copy-shapes').disabled = !project.obstacles.some(item =>
     groupSelection.has(item.id) || (tool !== 'box-select' && item.id === selection?.id));
-  $('paste-shapes').hidden = clipboardShapes.length === 0;
+  $('paste-shapes').disabled = clipboardShapes.length === 0;
   $('paste-shapes').setAttribute('aria-pressed', String(tool === 'paste'));
   view.render({ selection, draft, snap: marker, edit: gesture?.mode === 'edit' ? gesture.feedback : null,
     groupSelection, selectionBox: gesture?.mode === 'box-select' ? [gesture.origin, gesture.previous] : null,
@@ -326,7 +326,7 @@ bosch.start();
 function bindToolAction(button, action) {
   button.addEventListener('click', action);
   button.addEventListener('pointerup', event => {
-    if (event.pointerType !== 'pen' || event.button > 0) return;
+    if (button.disabled || event.pointerType !== 'pen' || event.button > 0) return;
     const { left, right, top, bottom } = button.getBoundingClientRect();
     if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) return;
     event.preventDefault();
@@ -449,6 +449,7 @@ function editTarget(screen) {
   const corner = project.vertices.find(vertex => separation(screen, view.toScreen(vertex)) <= 12);
   if (corner) return { kind: 'corner', id: corner.id, offset: { x: corner.x - position.x, y: corner.y - position.y } };
   const picked = hitPlan(project, position, tolerance());
+  if (picked?.kind === 'wall') return { ...picked, offset: { x: -position.x, y: -position.y } };
   if (picked?.kind === 'obstacle') {
     const item = itemFor(picked);
     return { ...picked, offset: { x: item.x - position.x, y: item.y - position.y } };
@@ -463,6 +464,7 @@ function editTarget(screen) {
 function moveEditedItem(next, edit, screen) {
   const world = view.toWorld(screen);
   const point = { x: world.x + edit.offset.x, y: world.y + edit.offset.y };
+  if (edit.kind === 'wall') return moveWall(next, edit.id, point);
   if (edit.kind === 'opening') return moveOpening(next, edit.id, point);
   if (edit.kind === 'obstacle-handle') return moveObstacleHandle(next, edit.id, edit.index, point);
   if (edit.kind === 'obstacle') return moveObstacle(next, edit.id, point, Math.min(0.25, 16 / view.scale));
@@ -558,7 +560,7 @@ canvas.addEventListener('pointermove', event => {
     if (separation(point, gesture.origin) >= 8) gesture.moved = true;
     if (gesture.mode === 'select' && separation(point, gesture.origin) >= 8) {
       gesture.mode = gesture.edit ? 'edit' : 'pan';
-      if (['opening', 'obstacle'].includes(gesture.edit?.kind)) selection = { kind: gesture.edit.kind, id: gesture.edit.id };
+      if (['opening', 'obstacle', 'wall'].includes(gesture.edit?.kind)) selection = { kind: gesture.edit.kind, id: gesture.edit.id };
     }
     if (gesture.mode === 'pan') view.pan(point.x - gesture.previous.x, point.y - gesture.previous.y);
     if (gesture.mode === 'edit') {
@@ -568,7 +570,7 @@ canvas.addEventListener('pointermove', event => {
       try {
         const next = JSON.parse(JSON.stringify(project));
         const moved = moveEditedItem(next, gesture.edit, point);
-        if (gesture.edit.kind === 'corner' || gesture.edit.kind === 'obstacle') gesture.feedback.point = moved;
+        if (['corner', 'obstacle', 'wall'].includes(gesture.edit.kind)) gesture.feedback.point = moved;
         if (gesture.edit.kind === 'opening') {
           const segments = openingSegments(next, moved.id);
           const { a, b } = getWallPoints(next, moved.wallId);
@@ -674,7 +676,8 @@ function finishPointer(event, cancelled) {
     if (!cancelled && ended.mode === 'edit') {
       commit(next => moveEditedItem(next, ended.edit, screen),
         ended.edit.kind === 'opening' ? 'Apertura spostata.' :
-          ended.edit.kind === 'obstacle' ? 'Ingombro spostato.' : 'Vertice aggiornato.');
+          ended.edit.kind === 'obstacle' ? 'Ingombro spostato.' :
+            ended.edit.kind === 'wall' ? 'Muro spostato.' : 'Vertice aggiornato.');
     }
     if (!cancelled && ended.mode === 'draw' && separation(screen, ended.origin) < 10) {
       selectOnPlan(screen);

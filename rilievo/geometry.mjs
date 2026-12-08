@@ -278,10 +278,12 @@ export function measureWall(project, id, length, options = {}) {
   }));
   const componentA = measuredComponent(wall.a, edges);
   const componentB = measuredComponent(wall.b, edges);
+  const centeredIds = new Set([...componentA, ...componentB]);
   const preferB = componentB.size > componentA.size;
   const anchors = options.anchor ? [options.anchor] : preferB ? ['b', 'a'] : ['a', 'b'];
   const wallMap = new Map(project.walls.map(item => [item.id, item]));
   const closed = roomArea(project) !== null;
+  const { a, b } = getWallPoints(project, wall);
 
   for (const anchor of anchors) {
     const fixedId = anchor === 'b' ? wall.b : wall.a;
@@ -309,6 +311,17 @@ export function measureWall(project, id, length, options = {}) {
           const point = points.get(pointId);
           point.x += dx;
           point.y += dy;
+        }
+      }
+
+      if (!options.anchor) {
+        const nextA = points.get(wall.a);
+        const nextB = points.get(wall.b);
+        const dx = (a.x + b.x - nextA.x - nextB.x) / 2;
+        const dy = (a.y + b.y - nextA.y - nextB.y) / 2;
+        for (const pointId of centeredIds) {
+          points.get(pointId).x += dx;
+          points.get(pointId).y += dy;
         }
       }
 
@@ -414,6 +427,25 @@ export function moveCorner(project, vertexId, point, tolerance = 0, options = {}
   project.vertices = vertices;
   project.walls = walls;
   return vertex;
+}
+
+export function moveWall(project, id, delta) {
+  const wall = findEntity(project.walls, id, 'Parete');
+  const edges = project.walls.filter(item => item.measured || item.id === id);
+  const component = measuredComponent(wall.a, edges);
+  const vertices = project.vertices.map(vertex => component.has(vertex.id) ?
+    { ...vertex, x: vertex.x + delta.x, y: vertex.y + delta.y } : vertex);
+  for (const vertex of vertices) assertPoint(vertex);
+  const updated = { ...project, vertices };
+  if (project.walls.some(item => wallLength(updated, item) < MIN_SIZE) ||
+      project.openings.some(item => !openingFits(item, wallLength(updated, item.wallId), project.openings)) ||
+      (roomArea(project) !== null && roomArea(updated) === null)) {
+    throw new Error('Lo spostamento non è compatibile con le pareti o le aperture.');
+  }
+  const snapshots = snapshotOpeningSegments(project);
+  project.vertices = vertices;
+  refreshOpeningSegments(project, snapshots);
+  return getWallPoints(project, wall).a;
 }
 
 export function projectToWall(project, wallOrId, point) {

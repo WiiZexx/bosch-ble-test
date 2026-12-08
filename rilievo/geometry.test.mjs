@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle,
-  measureOpening, measureWall, moveCorner, moveObstacle, moveOpening, openingSegments, projectToWall,
+  measureOpening, measureWall, moveCorner, moveObstacle, moveOpening, moveWall, openingSegments, projectToWall,
   measureObstacleClearance, obstacleWallClearances, doorSwingGeometry, setDoorSwing,
   removeEntity, roomArea, setRoomHeight, snapPoint, snapStrokeToObstacle, trackDraftPoint, validateProject, wallLength
 } from './geometry.mjs';
@@ -91,6 +91,19 @@ test('stroke endpoints snap to exact rectangle and square corners', () => {
   assert.deepEqual(snapStrokeToObstacle(project, { x: 3.96, y: 1.02 }, 0.1, start),
     { x: 4, y: 1, obstacleSnap: true });
   assert.equal(snapStrokeToObstacle(project, { x: 3.03, y: 1.02 }, 0.1, start), null);
+});
+
+test('a laser-sized wall keeps its midpoint and can be translated with its measured neighbor', () => {
+  const { project, walls } = rectangle();
+  measureWall(project, walls[0].id, 3);
+  const first = getWallPoints(project, walls[0]);
+  assert.equal(first.a.x, 0.5);
+  assert.equal(first.b.x, 3.5);
+  measureWall(project, walls[1].id, wallLength(project, walls[1]));
+  moveWall(project, walls[0].id, { x: 0, y: 0.2 });
+  assertLength(getWallPoints(project, walls[0]).a.y, 0.2);
+  assertLength(wallLength(project, walls[0]), 3);
+  assertLength(wallLength(project, walls[1]), walls[1].measurement);
 });
 
 test('angular alignment and shared endpoints form a closed room', () => {

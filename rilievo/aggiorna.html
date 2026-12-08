@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aggiorna Borin Rilievo</title>
+</head>
+<body>
+  <h1>Aggiorna Borin Rilievo</h1>
+  <p id="status" role="status">Controllo la versione disponibile…</p>
+  <a href="./">Apri Borin Rilievo</a>
+  <script type="module">
+    const status = document.getElementById('status');
+    const open = () => location.replace('./');
+    try {
+      const workers = navigator.serviceWorker;
+      const registration = await workers?.getRegistration();
+      if (!registration) {
+        open();
+      } else {
+        workers.addEventListener('controllerchange', open, { once: true });
+        await registration.update();
+        const worker = registration.waiting || registration.installing;
+        if (worker) {
+          const activate = () => {
+            if (worker.state === 'installed') worker.postMessage({ type: 'SKIP_WAITING' });
+            if (worker.state === 'redundant') status.textContent = 'Aggiornamento non riuscito. Riprova con una connessione attiva.';
+          };
+          worker.addEventListener('statechange', activate);
+          activate();
+        } else {
+          open();
+        }
+      }
+    } catch {
+      status.textContent = 'Aggiornamento non riuscito. Riprova con una connessione attiva.';
+    }
+  </script>
+</body>
+</html>
