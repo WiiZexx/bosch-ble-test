@@ -58,6 +58,11 @@ async function zipContents(file) {
 
 function validStroke(stroke) {
   const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
+  if (stroke?.tool === 'dimension') {
+    return Array.isArray(stroke.points) && stroke.points.length === 2 &&
+      stroke.points.every(point => point && unit(point.x) && unit(point.y)) &&
+      (stroke.meters === null || (Number.isFinite(stroke.meters) && stroke.meters > 0));
+  }
   return ['pen', 'pencil', 'marker', 'fountain', 'highlight', 'line', 'eraser'].includes(stroke?.tool) &&
     typeof stroke.color === 'string' && /^#[0-9a-f]{6}$/i.test(stroke.color) &&
     unit(stroke.width) && unit(stroke.opacity) && Array.isArray(stroke.points) &&

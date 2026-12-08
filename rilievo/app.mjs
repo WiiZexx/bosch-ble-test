@@ -305,6 +305,7 @@ function updateBluetooth(state) {
   $('ble-sync').hidden = phase !== 'ready';
   $('ble-sync').disabled = phase !== 'ready';
   $('ble-reselect').hidden = phase === 'unavailable' || !connectionWasAttempted;
+  collections?.updateLaser();
   if (armed && phase !== 'listening') {
     armed = false;
     $('quote-status').textContent = 'Attesa interrotta. Riconnetti il laser oppure applica una quota manuale.';
@@ -316,6 +317,7 @@ const bosch = createBoschConnection({
   onState: updateBluetooth,
   onMeasurement({ meters }) {
     $('ble-last').textContent = 'Ultima misura ' + formatMetres(meters);
+    if (collections?.receiveMeasurement(meters)) return;
     if (!armed || !quote || !quoteDialog.open) return;
     armed = false;
     try {
@@ -959,6 +961,9 @@ if ('indexedDB' in window) {
   import('./collections.mjs').then(({ createCollections }) => {
     collections = createCollections({
       bindAction, announce, validatePlan: documentFrom,
+      laserState: () => phase,
+      connectLaser: () => phase === 'ready' ? bosch.enableSync() :
+        connectionWasAttempted ? bosch.reselect() : bosch.connect(),
       getPlan: () => JSON.parse(JSON.stringify(envelope())),
       newPlan: name => ({ name, project: createProject(), settings: { ...settings } }),
       openPlan: source => {

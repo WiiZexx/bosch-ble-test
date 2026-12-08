@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createPhotoEditor } from './photo-editor.mjs';
+
+test('a photo dimension accepts only the next Bosch reading after A and B', async () => {
+  class Control extends EventTarget {
+    attrs = new Map();
+    dataset = {};
+    style = { setProperty() {} };
+    clientWidth = 640;
+    clientHeight = 480;
+    offsetWidth = 100;
+    offsetHeight = 420;
+    setAttribute(name, value) { this.attrs.set(name, value); }
+    getAttribute(name) { return this.attrs.get(name); }
+    removeAttribute(name) { this.attrs.delete(name); }
+    getBoundingClientRect() { return { left: 0, top: 0, right: 640, width: 640, height: 480 }; }
+    showModal() { this.open = true; }
+    close() { this.open = false; this.dispatchEvent(new Event('close')); }
+    setPointerCapture() {}
+  }
+  const controls = new Map();
+  function get(id) {
+    if (!controls.has(id)) controls.set(id, new Control());
+    return controls.get(id);
+  }
+  const pen = Object.assign(new Control(), { dataset: { brush: 'pen' }, textContent: 'Penna' });
+  const dimension = Object.assign(new Control(), { dataset: { brush: 'dimension' }, textContent: 'Quota laser' });
+  get('photo-tools').querySelectorAll = get('photo-palette').querySelectorAll = () => [pen, dimension];
+  get('photo-swatches').querySelectorAll = () => [];
+  globalThis.document = { getElementById: get, createElement: () => new Control() };
+  globalThis.Image = class {
+    naturalWidth = 640;
+    naturalHeight = 480;
+    async decode() {}
+  };
+  globalThis.ResizeObserver = class { observe() {} };
+  globalThis.window = { matchMedia: () => ({ matches: true }) };
+  globalThis.requestAnimationFrame = () => 1;
+  const saved = [];
+  let phase = 'idle';
+  const editor = createPhotoEditor({
+    bindAction: (control, action) => control.addEventListener('click', action),
+    persist: async photo => { saved.push(structuredClone(photo.strokes)); },
+    share() {},
+    laserState: () => phase,
+    connectLaser() { phase = 'listening'; editor.updateLaser(); }
+  });
+  await editor.open({ id: 'photo', original: new Blob(['image']), strokes: [] });
+  function tap(x, y) {
+    for (const type of ['pointerdown', 'pointerup']) {
+      get('photo-canvas').dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
+        { pointerId: 1, pointerType: 'pen', button: 0, clientX: x, clientY: y }));
+    }
+  }
+  dimension.dispatchEvent(new Event('click'));
+  tap(100, 100);
+  assert.equal(editor.receiveMeasurement(7), false);
+  tap(300, 180);
+  assert.equal(saved.at(-1)[0].meters, null);
+  assert.equal(get('photo-laser').hidden, false);
+  get('photo-laser').dispatchEvent(new Event('click'));
+  assert.equal(get('photo-laser').hidden, true);
+  assert.equal(editor.receiveMeasurement(1.275), true);
+  assert.equal(editor.receiveMeasurement(9), false);
+  assert.equal(saved.at(-1)[0].meters, 1.275);
+  assert.deepEqual(saved.at(-1)[0].points.map(point => [point.x, point.y]), [[100 / 640, 100 / 480], [300 / 640, 180 / 480]]);
+  tap(200, 140);
+  get('photo-editor').close();
+  assert.equal(editor.receiveMeasurement(3), false);
+});

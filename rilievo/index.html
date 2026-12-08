@@ -268,7 +268,7 @@
       <h2 id="photo-title">Annota foto</h2>
       <div class="photo-header-actions">
         <span id="photo-active-brush">Penna</span>
-        <button id="photo-close" class="button" type="button">Fine</button>
+        <button id="photo-close" class="button" type="button">Torna al progetto</button>
       </div>
     </header>
     <div id="photo-stage">
@@ -292,6 +292,7 @@
             <button class="button" type="button" data-brush="highlight" title="Evidenziatore"><i aria-hidden="true"></i><span class="sr-only">Evidenziatore</span></button>
             <button class="button" type="button" data-brush="eraser" title="Gomma"><i aria-hidden="true"></i><span class="sr-only">Gomma</span></button>
             <button class="button" type="button" data-brush="line" title="Righello · traccia una linea dritta"><i aria-hidden="true"></i><span class="sr-only">Righello</span></button>
+            <button class="button" type="button" data-brush="dimension" title="Quota laser da A a B"><i aria-hidden="true"></i><span class="sr-only">Quota laser</span></button>
           </div>
           <div id="photo-swatches" class="photo-swatches" role="group" aria-label="Colori rapidi">
             <button class="button" type="button" data-swatch="#22272e" style="--swatch:#22272e" aria-label="Nero"></button>
@@ -314,6 +315,7 @@
     </div>
     <footer class="photo-footer">
       <p id="photo-status" role="status"></p>
+      <button id="photo-laser" class="button" type="button" hidden>Connetti Bosch</button>
       <button id="photo-save" class="button" type="button">Salva originale in Foto</button>
     </footer>
   </dialog>

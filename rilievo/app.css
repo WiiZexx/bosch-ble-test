@@ -436,6 +436,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   inline-size: min(94vw, 46rem);
   overflow: clip;
 }
+.collections-dialog.has-assets { inline-size: min(95vw, 64rem); }
 .collection-controls, .collection-pages {
   display: flex;
   flex-wrap: wrap;
@@ -450,6 +451,19 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   margin: .55rem 0;
 }
 .collection-card { display: grid; text-align: start; gap: .12rem; min-inline-size: 0; }
+.collection-card.collection-asset { padding: .36rem .45rem; }
+.collection-preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: clamp(72px, calc((100dvh - 340px) / 2), 230px);
+  overflow: clip;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--alternate);
+  color: var(--muted);
+}
+.collection-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; display: block; }
 .collection-card strong, .photo-dialog h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .collection-card small, .collection-pages span { color: var(--muted); }
 .collection-pages { justify-content: flex-end; margin-top: .5rem; }
@@ -458,9 +472,15 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: .45rem;
-  inline-size: min(96vw, 76rem);
-  block-size: min(92dvh, 60rem);
-  max-block-size: 94dvh;
+  inset: 0;
+  margin: 0;
+  inline-size: 100vw;
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: none;
+  padding: max(.45rem, env(safe-area-inset-top)) max(.45rem, env(safe-area-inset-right)) max(.45rem, env(safe-area-inset-bottom)) max(.45rem, env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0;
   overflow: clip;
 }
 #photo-stage {
@@ -477,6 +497,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
 .photo-footer { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .photo-footer > p { margin: 0; }
 .photo-footer > button { margin-inline-start: auto; }
+.photo-footer > button + button { margin-inline-start: 0; }
 .photo-header-actions { display: flex; flex: 0 0 auto; align-items: center; gap: .4rem; }
 #photo-active-brush {
   color: var(--action-ink);
@@ -672,6 +693,33 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   inset-inline: auto 15%;
   transform: translateY(-50%) scaleX(-1);
 }
+.photo-brushes [data-brush="dimension"] i {
+  --shaft: 17px;
+  background: linear-gradient(transparent 44%, #456c83 44% 64%, transparent 64%);
+}
+.photo-brushes [data-brush="dimension"] i::before {
+  inset: 1px auto 1px 5px;
+  inline-size: 4px;
+  background: linear-gradient(90deg, #93c9df, #42728b);
+  border-radius: 2px;
+  clip-path: none;
+  box-shadow: 23px 0 #7da8ba, 46px 0 #7da8ba;
+}
+.photo-brushes button[aria-pressed="true"] i { filter: brightness(1.13) drop-shadow(0 1px 1px #13293838); }
+#photo-palette[data-compact="true"] {
+  inline-size: 57px;
+  padding: .15rem;
+  border-radius: 1.15rem;
+}
+#photo-palette[data-compact="true"] .photo-palette-handle,
+#photo-palette[data-compact="true"] .photo-history,
+#photo-palette[data-compact="true"] .photo-swatches,
+#photo-palette[data-compact="true"] .photo-sliders,
+#photo-palette[data-compact="true"] #photo-adjust-toggle,
+#photo-palette[data-compact="true"] .photo-brushes button:not([aria-pressed="true"]) { display: none; }
+#photo-palette[data-compact="true"] .photo-brushes { padding: 0; border: 0; }
+#photo-palette[data-compact="true"] .photo-brushes button { min-block-size: 47px; margin: 0; }
+#photo-palette[data-compact="true"] .photo-brushes button i { inset-inline-start: 10%; }
 .photo-swatches button::after {
   content: '';
   inline-size: 67%;

@@ -48,6 +48,7 @@ test('a project ZIP restores its plan, original photo and editable annotations',
   const document = { name: 'Piano terra', project: fixture(), settings: { theme: 'dark' } };
   const strokes = [{ tool: 'pencil', width: 0.02, opacity: 0.8, color: '#ff0011',
     points: [{ x: 0.2, y: 0.3, pressure: 0.5 }] }];
+  strokes.push({ tool: 'dimension', meters: 1.275, points: [{ x: 0.2, y: 0.3 }, { x: 0.7, y: 0.6 }] });
   const photo = { kind: 'photo', name: 'Parete.jpg', original: new Blob(['originale'], { type: 'image/jpeg' }), strokes };
   const blob = await exportCollection({ name: 'San Montana' }, [{ kind: 'plan', document }, photo], {
     dwg: async () => () => new TextEncoder().encode('AC1027'),
