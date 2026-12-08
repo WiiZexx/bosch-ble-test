@@ -448,6 +448,21 @@ export function moveWall(project, id, delta) {
   return getWallPoints(project, wall).a;
 }
 
+export function assertMovePreservesMeasurements(before, after) {
+  const keptOpenings = before.openings.every((item, index) =>
+    Object.keys(item.measured).every(field => !item.measured[field] || after.openings[index].measured[field]));
+  const keptClearances = before.obstacles.every((item, index) =>
+    (item.wallClearances ?? []).every(entry => {
+      const wall = before.walls.find(candidate => candidate.id === entry.wallId);
+      if (!wall || !obstacleWallGap(before, item, wall)?.measured) return true;
+      const next = obstacleWallGap(after, after.obstacles[index], wall);
+      return next && Math.abs(next.gap - entry.value) < EPSILON * 10;
+    }));
+  if (!keptOpenings || !keptClearances) {
+    throw new Error('Questa posizione cambierebbe una quota già misurata.');
+  }
+}
+
 export function projectToWall(project, wallOrId, point) {
   const { a, b } = getWallPoints(project, wallOrId);
   const length = distance(a, b);

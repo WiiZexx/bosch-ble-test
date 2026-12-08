@@ -97,6 +97,16 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.equal(writes, 1);
 
   const plan = () => JSON.parse(saved).project;
+  const beforeMove = plan();
+  tools.get('move').click();
+  assert.equal(element('tool-hint').textContent, 'Tocca la nuova posizione.');
+  pointer('pointerdown', 455, 205, 2, 'touch');
+  pointer('pointerup', 455, 205, 2, 'touch');
+  assert.equal(walls()[0].measurement, 4.5);
+  assert.ok(plan().vertices[0].y > beforeMove.vertices[0].y);
+  element('undo').click();
+  assert.deepEqual(plan(), beforeMove);
+
   tools.get('door').click();
   pointer('pointerdown', 500, 180, 2, 'touch');
   pointer('pointerup', 500, 180, 2, 'touch');

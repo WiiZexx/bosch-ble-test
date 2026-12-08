@@ -1,5 +1,5 @@
 import {
-  addObstacle, addOpening, addWall, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
+  addObstacle, addOpening, addWall, assertMovePreservesMeasurements, createProject, getWallPoints, measureObstacle, measureOpening, measureWall,
   moveCorner, moveObstacle, moveObstacleHandle, moveOpening, moveWall, obstacleHandles, obstaclesInside, openingSegments, pasteObstacles, setDoorSwing,
   measureObstacleClearance, obstacleWallClearances,
   removeEntity, roomArea, setRoomHeight, snapPoint, snapStrokeToObstacle, trackDraftPoint, validateProject, wallLength
@@ -22,6 +22,7 @@ const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
   select: 'Tocca una quota per modificarla. Trascina un ingombro, un’apertura o un angolo per spostarlo.',
   'box-select': 'Traccia un riquadro attorno agli ingombri da copiare.',
+  move: 'Tocca un elemento da spostare.',
   paste: 'Tocca il punto in cui incollare le forme.',
   wall: 'Traccia con Apple Pencil. Con il dito puoi selezionare e spostare la vista.',
   rectangle: 'Trascina da un angolo a quello opposto.',
@@ -44,6 +45,7 @@ let selection = null;
 let vertexMode = false;
 let groupSelection = new Set();
 let clipboardShapes = [];
+let moveTarget = null;
 let draft = null;
 let marker = null;
 let gesture = null;
@@ -126,10 +128,11 @@ function chooseTool(next) {
   groupSelection = new Set();
   if (next === 'box-select') selection = null;
   tool = next;
+  moveTarget = next === 'move' ? elementMoveTarget(selection) : null;
   draft = null;
   marker = null;
   for (const button of toolButtons) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
-  $('tool-hint').textContent = tools[tool];
+  $('tool-hint').textContent = moveTarget ? 'Tocca la nuova posizione.' : tools[tool];
   refreshPlan();
 }
 
@@ -448,17 +451,22 @@ function editTarget(screen) {
   if (view.dimensionAt(screen)) return null;
   const corner = project.vertices.find(vertex => separation(screen, view.toScreen(vertex)) <= 12);
   if (corner) return { kind: 'corner', id: corner.id, offset: { x: corner.x - position.x, y: corner.y - position.y } };
-  const picked = hitPlan(project, position, tolerance());
-  if (picked?.kind === 'wall') return { ...picked, offset: { x: -position.x, y: -position.y } };
-  if (picked?.kind === 'obstacle') {
-    const item = itemFor(picked);
-    return { ...picked, offset: { x: item.x - position.x, y: item.y - position.y } };
+  return elementMoveTarget(hitPlan(project, position, tolerance()), position);
+}
+
+function elementMoveTarget(picked, point) {
+  const item = itemFor(picked);
+  if (!item) return null;
+  if (picked.kind === 'obstacle') {
+    return { ...picked, offset: { x: item.x - (point?.x ?? item.x), y: item.y - (point?.y ?? item.y) } };
   }
-  if (picked?.kind !== 'opening') return null;
-  const opening = itemFor(picked);
-  const { a, b } = getWallPoints(project, opening.wallId);
-  const ratio = opening.offset / wallLength(project, opening.wallId);
-  return { ...picked, offset: { x: a.x + (b.x - a.x) * ratio - position.x, y: a.y + (b.y - a.y) * ratio - position.y } };
+  const wallId = picked.kind === 'wall' ? item.id : item.wallId;
+  const { a, b } = getWallPoints(project, wallId);
+  const ratio = picked.kind === 'wall' ? 0.5 : item.offset / wallLength(project, wallId);
+  const center = { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
+  const origin = point ?? center;
+  return { ...picked, offset: picked.kind === 'wall' ? { x: -origin.x, y: -origin.y } :
+    { x: center.x - origin.x, y: center.y - origin.y } };
 }
 
 function moveEditedItem(next, edit, screen) {
@@ -508,7 +516,7 @@ canvas.addEventListener('pointerdown', event => {
   const create = event.pointerType === 'pen' || (event.pointerType === 'touch' && !lineTool);
   const selecting = tool === 'select' || !create;
   const mode = event.button === 1 ? 'pan' :
-    tool === 'box-select' || tool === 'paste' ? tool : selecting ? 'select' :
+    ['box-select', 'paste', 'move'].includes(tool) ? tool : selecting ? 'select' :
       ['door', 'window'].includes(tool) ? 'place' : view.dimensionAt(point) ? 'select' : 'draw';
   gesture = { id: event.pointerId, mode, origin: point, previous: point,
     edit: mode === 'select' ? editTarget(point) : null };
@@ -657,6 +665,20 @@ function finishPointer(event, cancelled) {
   marker = null;
   editPreview = null;
   try {
+    if (!cancelled && ended.mode === 'move' && !ended.moved) {
+      if (moveTarget && itemFor(moveTarget)) {
+        commit(next => {
+          moveEditedItem(next, moveTarget, screen);
+          assertMovePreservesMeasurements(project, next);
+        }, 'Elemento spostato.');
+        moveTarget = null;
+        $('tool-hint').textContent = tools.move;
+      } else {
+        selection = hitPlan(project, view.toWorld(screen), tolerance());
+        moveTarget = elementMoveTarget(selection);
+        if (moveTarget) $('tool-hint').textContent = 'Tocca la nuova posizione.';
+      }
+    }
     if (!cancelled && ended.mode === 'box-select') {
       const items = obstaclesInside(project, view.toWorld(ended.origin), view.toWorld(screen));
       groupSelection = new Set(items.map(item => item.id));
