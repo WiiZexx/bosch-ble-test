@@ -86,6 +86,7 @@ function bindPhotoPalette(get, stage, bindAction) {
   const palette = get('photo-palette');
   const panel = get('photo-palette-body');
   const toggle = get('photo-palette-toggle');
+  const shortcut = get('photo-palette-shortcut');
   const grip = get('photo-palette-grip');
   const margin = 8;
   const placement = { x: 1, y: 0.45 };
@@ -110,12 +111,15 @@ function bindPhotoPalette(get, stage, bindAction) {
     place();
   }
 
-  bindAction(toggle, () => {
-    panel.hidden = !panel.hidden;
-    toggle.setAttribute('aria-expanded', String(!panel.hidden));
-    toggle.textContent = panel.hidden ? 'Strumenti' : 'Riduci';
+  function setExpanded(expanded) {
+    panel.hidden = !expanded;
+    for (const control of [toggle, shortcut]) control.setAttribute('aria-expanded', String(expanded));
+    toggle.textContent = expanded ? 'Riduci' : 'Strumenti';
     place();
-  });
+  }
+  const togglePanel = () => setExpanded(panel.hidden);
+  bindAction(toggle, togglePanel);
+  bindAction(shortcut, togglePanel);
   grip.addEventListener('pointerdown', event => {
     if (drag || event.button > 0) return;
     event.preventDefault();
@@ -143,7 +147,7 @@ function bindPhotoPalette(get, stage, bindAction) {
   const observer = new ResizeObserver(place);
   observer.observe(stage);
   observer.observe(palette);
-  return place;
+  return () => setExpanded(true);
 }
 
 export function createPhotoEditor({ bindAction, persist, share }) {
@@ -166,7 +170,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
   let redo = [];
   let frame;
   const settings = new Map();
-  const placePalette = bindPhotoPalette(get, stage, bindAction);
+  const openPalette = bindPhotoPalette(get, stage, bindAction);
 
   function updateSwatches() {
     for (const button of swatches) {
@@ -183,7 +187,11 @@ export function createPhotoEditor({ bindAction, persist, share }) {
     opacity.value = alpha;
     color.value = tint;
     opacity.disabled = color.disabled = tool === 'eraser';
-    for (const button of tools) button.setAttribute('aria-pressed', String(button.dataset.brush === tool));
+    for (const button of tools) {
+      const active = button.dataset.brush === tool;
+      button.setAttribute('aria-pressed', String(active));
+      if (active) get('photo-active-brush').textContent = button.textContent.trim();
+    }
     updateSwatches();
   }
 
@@ -316,7 +324,7 @@ export function createPhotoEditor({ bindAction, persist, share }) {
       choose(tool);
       dialog.showModal();
       fit();
-      placePalette();
+      openPalette();
     }
   };
 }

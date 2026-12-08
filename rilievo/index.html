@@ -266,7 +266,12 @@
   <dialog id="photo-editor" class="photo-dialog" aria-labelledby="photo-title">
     <header class="dialog-heading">
       <h2 id="photo-title">Annota foto</h2>
-      <button id="photo-close" class="button" type="button">Fine</button>
+      <div class="photo-header-actions">
+        <button id="photo-palette-shortcut" class="button primary" type="button" aria-controls="photo-palette-body" aria-expanded="true">
+          Pennelli <span id="photo-active-brush">Penna</span>
+        </button>
+        <button id="photo-close" class="button" type="button">Fine</button>
+      </div>
     </header>
     <div id="photo-stage">
       <canvas id="photo-canvas" aria-label="Foto da annotare"></canvas>
@@ -275,17 +280,17 @@
           <button id="photo-palette-grip" class="button" type="button" aria-label="Sposta palette con trascinamento o tasti freccia">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h8M8 12h8M8 18h8"/></svg>
           </button>
-          <button id="photo-palette-toggle" class="button" type="button" aria-controls="photo-palette-body" aria-expanded="false">Strumenti</button>
+          <button id="photo-palette-toggle" class="button" type="button" aria-controls="photo-palette-body" aria-expanded="true">Riduci</button>
         </div>
-        <div id="photo-palette-body" hidden>
+        <div id="photo-palette-body">
           <div class="photo-brushes" id="photo-tools" role="group" aria-label="Pennelli">
-            <button class="button" type="button" data-brush="pen">Penna</button>
-            <button class="button" type="button" data-brush="pencil">Matita</button>
-            <button class="button" type="button" data-brush="marker">Pennarello</button>
-            <button class="button" type="button" data-brush="fountain">Stilografica</button>
-            <button class="button" type="button" data-brush="highlight">Evidenziatore</button>
-            <button class="button" type="button" data-brush="line">Linea</button>
-            <button class="button" type="button" data-brush="eraser">Gomma</button>
+            <button class="button" type="button" data-brush="pen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 3-1 11-11-2-2L6 16l-1 3Zm10-12 2 2"/></svg><span>Penna</span></button>
+            <button class="button" type="button" data-brush="pencil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4-1L20 7l-3-3L5 16l-1 4Zm1-4 3 3m7-13 3 3"/></svg><span>Matita</span></button>
+            <button class="button" type="button" data-brush="marker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19v-3L15 6l4 4L9 20H5Zm7-10 4 4"/></svg><span>Pennarello</span></button>
+            <button class="button" type="button" data-brush="fountain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 3-10 8-5 4 4-5 8-10 3Zm0 0 7-7m0 0h.01"/></svg><span>Stilografica</span></button>
+            <button class="button" type="button" data-brush="highlight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 13 8-8 5 5-8 8-5-5Zm0 0-3 5 2 2 6-2M3 22h9"/></svg><span>Evidenzia</span></button>
+            <button class="button" type="button" data-brush="line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 14-14M5 16v3h3m8-14h3v3"/></svg><span>Linea</span></button>
+            <button class="button" type="button" data-brush="eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 14 9-9 5 5-9 9H8l-3-3v-2Zm4-4 5 5m-4 4h10"/></svg><span>Gomma</span></button>
           </div>
           <div id="photo-swatches" class="photo-swatches" role="group" aria-label="Colori rapidi">
             <button class="button" type="button" data-swatch="#22272e" style="--swatch:#22272e" aria-label="Nero"></button>
