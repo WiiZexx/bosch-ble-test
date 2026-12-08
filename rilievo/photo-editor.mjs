@@ -132,178 +132,225 @@ export async function renderAnnotatedPhoto(photo, maxDimension = 2400) {
 function bindPhotoPalette(get, stage) {
   const palette = get('photo-palette');
   const grip = get('photo-palette-grip');
+  const body = get('photo-palette-body');
   const margin = 8;
-  const placement = { x: 1, y: 0.45 };
+  const placement = { side: 'right', along: 0.45, corner: false };
   let drag;
   let animation;
-  function spring(frameAt, duration = 440) {
-    if (!palette.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+
+  const clamp = (value, limit) => Math.max(0, Math.min(Math.max(0, limit), value));
+  const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const compact = () => palette.dataset.compact === 'true';
+  const translate = (x, y) => `translate3d(${x}px, ${y}px, 0)`;
+
+  function cancelAnimation() {
+    animation?.cancel();
+    animation = null;
+  }
+
+  function spring(frameAt, duration, finish = () => {}) {
+    if (!palette.animate || reducedMotion()) {
+      finish();
+      return;
+    }
     const frames = Array.from({ length: 31 }, (_, index) => {
       const t = index / 30;
       const elapsed = t * duration / 1000;
       const travel = index === 30 ? 1 :
-        1 - Math.exp(-13 * elapsed) * (Math.cos(22 * elapsed) + 13 / 22 * Math.sin(22 * elapsed));
+        1 - Math.exp(-14 * elapsed) * (Math.cos(22 * elapsed) + 14 / 22 * Math.sin(22 * elapsed));
       return { ...frameAt(t, travel), offset: t };
     });
-    animation = palette.animate(frames, { duration, fill: 'both', easing: 'linear' });
-    const current = animation;
+    const current = palette.animate(frames, { duration, fill: 'both' });
+    animation = current;
     current.finished.then(() => {
-      if (animation === current) current.cancel();
+      if (animation !== current) return;
+      cancelAnimation();
+      finish();
     }, () => {});
-    return current;
   }
-  const span = () => ({
-    x: Math.max(0, stage.clientWidth - palette.offsetWidth - 2 * margin),
-    y: Math.max(0, stage.clientHeight - palette.offsetHeight - 2 * margin)
-  });
-  const position = bounds => ({ x: placement.x * bounds.x, y: placement.y * bounds.y });
 
   function place() {
-    const { x, y } = position(span());
+    palette.dataset.side = placement.side;
+    const width = palette.offsetWidth;
+    const height = palette.offsetHeight;
+    const travelX = stage.clientWidth - width - 2 * margin;
+    const travelY = stage.clientHeight - height - 2 * margin;
+    const x = placement.side === 'bottom'
+      ? clamp(placement.along * stage.clientWidth - width / 2 - margin, travelX)
+      : placement.side === 'right' ? clamp(travelX, travelX) : 0;
+    const y = placement.side === 'bottom' ? clamp(travelY, travelY) : placement.corner ? 0
+      : clamp(placement.along * stage.clientHeight - height / 2 - margin, travelY);
     palette.style.left = (margin + x) + 'px';
     palette.style.top = (margin + y) + 'px';
     palette.style.right = 'auto';
-    palette.dataset.side = placement.x < 0.5 ? 'left' : 'right';
   }
 
-  function move(x, y, bounds) {
-    const fit = (value, limit, fallback) => limit ? Math.max(0, Math.min(1, value / limit)) : fallback;
-    placement.x = fit(x, bounds.x, placement.x);
-    placement.y = fit(y, bounds.y, placement.y);
-    place();
-  }
-
-  function dock() {
-    const before = palette.getBoundingClientRect();
-    placement.x = placement.x < 0.5 ? 0 : 1;
-    place();
-    const after = palette.getBoundingClientRect();
-    const dx = before.left - after.left;
-    if (Math.abs(dx) >= 1) spring((_, travel) => {
-      const shift = travel <= 1 ? dx * (1 - travel) : -Math.sign(dx) * Math.min(7, Math.abs(dx) * (travel - 1));
-      return { transform: `translate3d(${shift}px, 0, 0)` };
-    });
-  }
-  function applyCompact(compact) {
-    palette.dataset.compact = String(compact);
+  function showCompact(value, expandable = false) {
+    const restoreFocus = document.activeElement === grip;
+    palette.dataset.compact = String(value);
     for (const button of palette.querySelectorAll('[data-brush]')) {
-      if (compact && button.getAttribute('aria-pressed') === 'true') {
+      if (expandable && button.getAttribute('aria-pressed') === 'true') {
         button.setAttribute('aria-label', 'Espandi palette · ' + button.textContent.trim());
+        if (restoreFocus) button.focus({ preventScroll: true });
       } else {
         button.removeAttribute('aria-label');
       }
     }
-    if (compact) {
-      placement.x = 1;
-      placement.y = 0;
-    }
+  }
+
+  function expand(before, animate) {
+    showCompact(false);
     place();
-  }
-  function setCompact(compact, animate = true) {
-    animation?.cancel();
-    const changed = (palette.dataset.compact === 'true') !== compact;
-    if (!changed || !animate) return applyCompact(compact);
-    const before = palette.getBoundingClientRect();
-    const stageRect = stage.getBoundingClientRect();
-    if (compact) {
-      const dx = stageRect.right - margin - before.right;
-      const dy = stageRect.top + margin - before.top;
-      const bottom = Math.max(0, before.height - 52);
-      const left = Math.max(0, before.width - 57);
-      const current = spring((time, travel) => {
-        const reveal = Math.min(1, travel);
-        return {
-          transform: `translate3d(${dx * travel}px, ${dy * travel}px, 0)`,
-          clipPath: `inset(0 0 ${bottom * reveal}px ${left * reveal}px round ${26 - 9 * reveal}px)`,
-          opacity: 1 - Math.max(0, (time - .8) * 2)
-        };
-      }, 380);
-      if (current) {
-        current.finished.then(() => applyCompact(true), () => {});
-        return;
-      }
-      applyCompact(true);
-      return;
-    }
-    applyCompact(false);
+    if (!before || !animate) return;
     const after = palette.getBoundingClientRect();
-    const bottom = Math.max(0, after.height - before.height);
-    const left = Math.max(0, after.width - before.width);
+    const cut = [
+      clamp(before.top - after.top, after.height),
+      clamp(after.left + after.width - before.left - before.width, after.width),
+      clamp(after.top + after.height - before.top - before.height, after.height),
+      clamp(before.left - after.left, after.width)
+    ];
     spring((_, travel) => {
-      const hidden = Math.max(0, 1 - travel);
+      const revealed = Math.max(0, 1 - travel);
       return {
-        clipPath: `inset(0 0 ${bottom * hidden}px ${left * hidden}px round ${26 - 8 * hidden}px)`,
-        transform: `scale(${1 + (travel - 1) * .10})`
+        clipPath: `inset(${cut.map(amount => amount * revealed + 'px').join(' ')} round 25px)`,
+        opacity: .8 + .2 * Math.min(1, travel)
       };
-    });
+    }, 350);
   }
+
+  function setCompact(value, animate = true) {
+    const before = compact() ? palette.getBoundingClientRect() : null;
+    cancelAnimation();
+    if (value) {
+      placement.side = 'right';
+      placement.corner = true;
+      showCompact(true, true);
+      place();
+    } else {
+      expand(before, animate);
+    }
+  }
+
+  function setDock(side, along) {
+    placement.side = side;
+    placement.along = along;
+    placement.corner = false;
+  }
+
+  function settle(before) {
+    place();
+    const after = palette.getBoundingClientRect();
+    const dx = before.left - after.left;
+    const dy = before.top - after.top;
+    const bounce = (offset, t) => t <= 1 ? offset * (1 - t) : -Math.sign(offset) * Math.min(5, Math.abs(offset) * (t - 1));
+    const finish = () => {
+      if (placement.corner) showCompact(true, true);
+      else expand(palette.getBoundingClientRect(), true);
+    };
+    if (Math.hypot(dx, dy) < 2) finish();
+    else spring((_, travel) => ({ transform: translate(bounce(dx, travel), bounce(dy, travel)) }), 300, finish);
+  }
+
   function dragPosition(event, current) {
-    const clamp = (value, limit) => Math.max(0, Math.min(limit, value));
+    const { bounds, pointer, size } = current;
     return {
-      x: clamp(current.start.x + event.clientX - current.pointer.x, current.bounds.x),
-      y: clamp(current.start.y + event.clientY - current.pointer.y, current.bounds.y)
+      x: clamp(event.clientX - bounds.left - pointer.x - margin, bounds.width - size.width - 2 * margin),
+      y: clamp(event.clientY - bounds.top - pointer.y - margin, bounds.height - size.height - 2 * margin)
     };
   }
+
+  function compactFlight(event, current) {
+    palette.dataset.dragging = 'true';
+    showCompact(true);
+    palette.style.left = margin + 'px';
+    palette.style.top = margin + 'px';
+    palette.style.right = 'auto';
+    current.size = { width: palette.offsetWidth, height: palette.offsetHeight };
+    current.pointer = { x: current.size.width / 2, y: current.size.height / 2 };
+    current.flying = true;
+    const point = dragPosition(event, current);
+    palette.style.transform = translate(point.x, point.y);
+    if (body.animate && !reducedMotion()) {
+      body.animate([{ opacity: .42, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }],
+        { duration: 130, easing: 'ease-out' });
+    }
+  }
+
   grip.addEventListener('pointerdown', event => {
     if (drag || event.button > 0) return;
     event.preventDefault();
-    const visual = palette.getBoundingClientRect();
-    const stageRect = stage.getBoundingClientRect();
-    animation?.cancel();
-    const bounds = span();
-    const start = { x: visual.left - stageRect.left - margin, y: visual.top - stageRect.top - margin };
-    drag = { id: event.pointerId, bounds, start, base: position(bounds), pointer: { x: event.clientX, y: event.clientY }, next: start };
-    palette.dataset.dragging = 'true';
+    cancelAnimation();
+    drag = {
+      id: event.pointerId,
+      start: { x: event.clientX, y: event.clientY },
+      bounds: stage.getBoundingClientRect()
+    };
     grip.setPointerCapture(event.pointerId);
   });
   grip.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
     const current = drag;
+    if (!current.flying) {
+      if (Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) < 8) return;
+      compactFlight(event, current);
+    }
     current.next = dragPosition(event, current);
     if (current.frame) return;
     current.frame = requestAnimationFrame(() => {
       if (drag !== current) return;
       current.frame = null;
-      const { x, y } = current.next;
-      palette.style.transform = `translate3d(${x - current.base.x}px, ${y - current.base.y}px, 0)`;
-      palette.dataset.side = x < current.bounds.x / 2 ? 'left' : 'right';
+      palette.style.transform = translate(current.next.x, current.next.y);
     });
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     grip.addEventListener(type, event => {
       if (drag?.id !== event.pointerId) return;
       const current = drag;
-      const point = type === 'pointerup' ? dragPosition(event, current) : current.next;
+      if (!current.flying && type === 'pointerup' &&
+          Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) >= 8) {
+        compactFlight(event, current);
+      }
       drag = null;
+      if (!current.flying) return;
+      if (type === 'pointerup') {
+        const rect = stage.getBoundingClientRect();
+        const x = clamp(event.clientX - rect.left, rect.width);
+        const y = clamp(event.clientY - rect.top, rect.height);
+        current.bounds = rect;
+        const point = dragPosition(event, current);
+        palette.style.transform = translate(point.x, point.y);
+        if (x >= rect.width - 120 && y <= 84) {
+          placement.side = 'right';
+          placement.corner = true;
+        } else {
+          const left = x;
+          const right = rect.width - x;
+          const bottom = rect.height - y;
+          if (bottom < Math.min(left, right)) setDock('bottom', x / rect.width);
+          else setDock(left < right ? 'left' : 'right', y / rect.height);
+        }
+      }
+      const before = palette.getBoundingClientRect();
       palette.style.transform = '';
       delete palette.dataset.dragging;
-      move(point.x, point.y, current.bounds);
-      const rect = stage.getBoundingClientRect();
-      if (event.type === 'pointerup' && event.clientX >= rect.right - 120 && event.clientY <= rect.top + 84) {
-        setCompact(true);
-        return;
-      }
-      dock();
+      settle(before);
     });
   }
+
   grip.addEventListener('keydown', event => {
-    const shifts = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] };
-    const delta = shifts[event.key];
-    if (!delta) return;
+    const sides = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'bottom' };
+    if (!sides[event.key] && event.key !== 'ArrowUp') return;
     event.preventDefault();
-    const bounds = span();
-    const { x, y } = position(bounds);
-    if (delta[0]) {
-      placement.x = delta[0] < 0 ? 0 : 1;
-      place();
-    } else {
-      move(x, y + delta[1], bounds);
-    }
+    cancelAnimation();
+    if (sides[event.key]) setDock(sides[event.key], 0.5);
+    else if (placement.side === 'bottom') setDock('right', 0.5);
+    else placement.along = clamp(placement.along - 24 / stage.clientHeight, 1);
+    place();
   });
   const observer = new ResizeObserver(() => { if (!drag) place(); });
   observer.observe(stage);
   observer.observe(palette);
-  return { place, setCompact, isCompact: () => palette.dataset.compact === 'true' };
+  return { place, setCompact, isCompact: compact };
 }
 
 export function createPhotoEditor({ bindAction, persist, share, laserState, connectLaser, openManualQuote, onClose }) {
@@ -317,6 +364,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   const width = get('photo-width');
   const opacity = get('photo-opacity');
   const color = get('photo-color');
+  const colorControl = get('photo-color-control');
   const adjustToggle = get('photo-adjust-toggle');
   const brushSettings = get('photo-brush-settings');
   const strokeSample = get('photo-stroke-sample');
@@ -342,6 +390,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   let redo = [];
   let frame;
   const settings = new Map();
+  const colorChosen = new Set();
   const palette = bindPhotoPalette(get, stage);
 
   function updateLaser() {
@@ -373,6 +422,8 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   }
 
   function updateSwatches() {
+    colorControl.dataset.chosen = String(colorChosen.has(tool));
+    colorControl.style.setProperty('--chosen-ink', color.value);
     for (const button of swatches) {
       button.disabled = tool === 'eraser' || tool === 'dimension';
       button.setAttribute('aria-pressed', String(!button.disabled && button.dataset.swatch === color.value));
@@ -704,10 +755,12 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   });
   for (const button of swatches) bindAction(button, () => {
     color.value = button.dataset.swatch;
+    colorChosen.add(tool);
     updateSwatches();
     refreshStrokeSample();
   });
   color.addEventListener('input', () => {
+    colorChosen.add(tool);
     updateSwatches();
     refreshStrokeSample();
   });

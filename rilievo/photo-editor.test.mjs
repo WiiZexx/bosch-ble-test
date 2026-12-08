@@ -51,11 +51,16 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
   });
   const photo = { id: 'photo', original: new Blob(['image']), strokes: [] };
   await editor.open(photo);
+  assert.equal(get('photo-color-control').dataset.chosen, 'false');
+  get('photo-color').value = '#347daf';
+  get('photo-color').dispatchEvent(new Event('input'));
+  assert.equal(get('photo-color-control').dataset.chosen, 'true');
   const tick = () => new Promise(resolve => setImmediate(resolve));
   const pointer = (type, x, y) => get('photo-canvas').dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
     { pointerId: 1, pointerType: 'pen', button: 0, clientX: x, clientY: y }));
   const tap = (x, y) => { pointer('pointerdown', x, y); pointer('pointerup', x, y); };
   dimension.dispatchEvent(new Event('click'));
+  assert.equal(get('photo-color-control').dataset.chosen, 'false');
   tap(100, 100);
   assert.equal(editor.receiveMeasurement(7), false);
   tap(300, 180);
@@ -83,6 +88,8 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
   await tick();
   assert.equal(saved.at(-1)[0].meters, 2.5);
   pen.dispatchEvent(new Event('click'));
+  assert.equal(get('photo-color-control').dataset.chosen, 'true');
+  assert.equal(get('photo-color').value, '#347daf');
   tap(200, 140);
   assert.equal(editor.receiveMeasurement(1.55), true);
   await tick();
