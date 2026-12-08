@@ -91,6 +91,7 @@ function bindPhotoPalette(get, stage, bindAction) {
   const margin = 8;
   const placement = { x: 1, y: 0.45 };
   let drag;
+  let animation;
   const span = () => ({
     x: Math.max(0, stage.clientWidth - palette.offsetWidth - 2 * margin),
     y: Math.max(0, stage.clientHeight - palette.offsetHeight - 2 * margin)
@@ -111,11 +112,26 @@ function bindPhotoPalette(get, stage, bindAction) {
     place();
   }
 
+  function animateChange(before, resize = false) {
+    if (!palette.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const after = palette.getBoundingClientRect();
+    if (!before.width || !after.width || !before.height || !after.height) return;
+    const scale = resize ? ' scale(' + before.width / after.width + ', ' + before.height / after.height + ')' : '';
+    animation = palette.animate([
+      { transform: 'translate(' + (before.left - after.left) + 'px, ' + (before.top - after.top) + 'px)' + scale },
+      { transform: 'none' }
+    ], { duration: resize ? 185 : 215, easing: 'cubic-bezier(.16,.78,.26,1)' });
+  }
+
   function setExpanded(expanded) {
+    animation?.cancel();
+    const changed = panel.hidden === expanded;
+    const before = palette.getBoundingClientRect();
     panel.hidden = !expanded;
     for (const control of [toggle, shortcut]) control.setAttribute('aria-expanded', String(expanded));
     toggle.textContent = expanded ? 'Riduci' : 'Strumenti';
     place();
+    if (changed) animateChange(before, true);
   }
   const togglePanel = () => setExpanded(panel.hidden);
   bindAction(toggle, togglePanel);
@@ -123,6 +139,7 @@ function bindPhotoPalette(get, stage, bindAction) {
   grip.addEventListener('pointerdown', event => {
     if (drag || event.button > 0) return;
     event.preventDefault();
+    animation?.cancel();
     const start = position(span());
     drag = { id: event.pointerId, x: start.x - event.clientX, y: start.y - event.clientY };
     grip.setPointerCapture(event.pointerId);
@@ -132,7 +149,20 @@ function bindPhotoPalette(get, stage, bindAction) {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     grip.addEventListener(type, event => {
-      if (drag?.id === event.pointerId) drag = null;
+      if (drag?.id !== event.pointerId) return;
+      drag = null;
+      if (event.type !== 'pointerup') return;
+      const bounds = span();
+      const { x, y } = position(bounds);
+      const edges = [
+        { distance: x, x: 0, y }, { distance: bounds.x - x, x: bounds.x, y },
+        { distance: y, x, y: 0 }, { distance: bounds.y - y, x, y: bounds.y }
+      ].filter(edge => edge.distance > 0 && edge.distance <= 36);
+      const nearest = edges.sort((a, b) => a.distance - b.distance)[0];
+      if (!nearest) return;
+      const before = palette.getBoundingClientRect();
+      move(nearest.x, nearest.y, bounds);
+      animateChange(before);
     });
   }
   grip.addEventListener('keydown', event => {
