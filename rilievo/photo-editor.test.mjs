@@ -32,21 +32,24 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
   globalThis.Image = class {
     naturalWidth = 640;
     naturalHeight = 480;
-    async decode() {}
+    set src(_) { queueMicrotask(() => this.onload()); }
   };
   globalThis.ResizeObserver = class { observe() {} };
   globalThis.window = { matchMedia: () => ({ matches: true }) };
   globalThis.requestAnimationFrame = () => 1;
   const saved = [];
+  let writeGate;
   let phase = 'idle';
   const editor = createPhotoEditor({
     bindAction: (control, action) => control.addEventListener('click', action),
-    persist: async photo => { saved.push(structuredClone(photo.strokes)); },
+    persist: async photo => { await writeGate; saved.push(structuredClone(photo.strokes)); },
     share() {},
     laserState: () => phase,
     connectLaser() { phase = 'listening'; editor.updateLaser(); }
   });
-  await editor.open({ id: 'photo', original: new Blob(['image']), strokes: [] });
+  const photo = { id: 'photo', original: new Blob(['image']), strokes: [] };
+  await editor.open(photo);
+  const tick = () => new Promise(resolve => setImmediate(resolve));
   const pointer = (type, x, y) => get('photo-canvas').dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
     { pointerId: 1, pointerType: 'pen', button: 0, clientX: x, clientY: y }));
   const tap = (x, y) => { pointer('pointerdown', x, y); pointer('pointerup', x, y); };
@@ -54,17 +57,20 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
   tap(100, 100);
   assert.equal(editor.receiveMeasurement(7), false);
   tap(300, 180);
+  await tick();
   assert.equal(saved.at(-1)[0].meters, null);
   assert.equal(get('photo-laser').hidden, false);
   get('photo-laser').dispatchEvent(new Event('click'));
   assert.equal(get('photo-laser').hidden, true);
   assert.equal(editor.receiveMeasurement(1.275), true);
   assert.equal(editor.receiveMeasurement(9), false);
+  await tick();
   assert.equal(saved.at(-1)[0].meters, 1.275);
   assert.deepEqual(saved.at(-1)[0].points.map(point => [point.x, point.y]), [[100 / 640, 100 / 480], [300 / 640, 180 / 480]]);
   pen.dispatchEvent(new Event('click'));
   tap(200, 140);
   assert.equal(editor.receiveMeasurement(1.55), true);
+  await tick();
   assert.equal(saved.at(-1)[0].meters, 1.55);
   assert.equal(saved.at(-1).length, 1);
   pointer('pointerdown', 200, 140);
@@ -74,11 +80,23 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
   pointer('pointerdown', 100, 100);
   pointer('pointermove', 60, 110);
   pointer('pointerup', 60, 110);
+  await tick();
   assert.equal(saved.at(-1)[0].meters, null);
   assert.equal(saved.at(-1)[0].points[0].x, 60 / 640);
   assert.equal(saved.at(-1)[0].points[1].x, 300 / 640);
+  let finishWrite;
+  writeGate = new Promise(resolve => { finishWrite = resolve; });
   assert.equal(editor.receiveMeasurement(1.8), true);
+  get('photo-close').dispatchEvent(new Event('click'));
+  await tick();
+  assert.equal(get('photo-editor').open, true);
+  assert.equal(get('photo-close').disabled, true);
+  finishWrite();
+  await tick();
+  assert.equal(get('photo-editor').open, false);
   assert.equal(saved.at(-1)[0].meters, 1.8);
-  get('photo-editor').close();
   assert.equal(editor.receiveMeasurement(3), false);
+  await editor.open({ ...photo, strokes: saved.at(-1) });
+  assert.equal(get('photo-editor').open, true);
+  assert.equal(get('photo-close').disabled, false);
 });

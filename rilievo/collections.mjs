@@ -173,7 +173,11 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     const cards = records.map(item => {
       if (!project) return card(item.name, 'Progetto', () => show(item));
       if (item.kind === 'plan') return card(item.document.name, 'Planimetria', () => editPlan(item), item, token);
-      return card(item.name, 'Foto', () => photoEditor.open(item), item, token);
+      return card(item.name, 'Foto', async () => {
+        const database = await db();
+        const latest = await query(database.transaction('items').objectStore('items').get(item.id));
+        if (latest) await photoEditor.open(latest);
+      }, item, token);
     });
     if (!cards.length) {
       const empty = document.createElement('p');
@@ -248,10 +252,12 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
       input.value = '';
       if (!selected || !files.length) return;
       const collection = selected;
-      const items = files.map(file => {
+      const items = [];
+      for (const file of files) {
         if (file.type && !file.type.startsWith('image/')) throw new Error('Seleziona un file immagine.');
-        return record(collection, { kind: 'photo', name: file.name || 'Foto.jpg', original: file, strokes: [] });
-      });
+        const original = new Blob([await file.arrayBuffer()], { type: file.type });
+        items.push(record(collection, { kind: 'photo', name: file.name || 'Foto.jpg', original, strokes: [] }));
+      }
       await write(null, items);
       invalidateExport();
       if (collection !== selected || !dialog.open) return;

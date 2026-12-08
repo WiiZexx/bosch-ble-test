@@ -15,11 +15,15 @@ async function loadPhoto(blob) {
   const url = URL.createObjectURL(blob);
   const image = new Image();
   try {
-    image.src = url;
-    await image.decode();
-    return image;
-  } finally {
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('Bluefy non riesce a leggere questa immagine.'));
+      image.src = url;
+    });
+    return { image, release: () => URL.revokeObjectURL(url) };
+  } catch (error) {
     URL.revokeObjectURL(url);
+    throw error;
   }
 }
 
@@ -108,13 +112,17 @@ function composite(canvas, ink, image, strokes) {
 }
 
 export async function renderAnnotatedPhoto(photo, maxDimension = 2400) {
-  const image = await loadPhoto(photo.original);
+  const { image, release } = await loadPhoto(photo.original);
   const canvas = document.createElement('canvas');
   const ink = document.createElement('canvas');
-  const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
-  canvas.width = ink.width = Math.max(1, Math.round(image.naturalWidth * scale));
-  canvas.height = ink.height = Math.max(1, Math.round(image.naturalHeight * scale));
-  composite(canvas, ink, image, photo.strokes);
+  try {
+    const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = ink.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = ink.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    composite(canvas, ink, image, photo.strokes);
+  } finally {
+    release();
+  }
   return new Promise((resolve, reject) => canvas.toBlob(blob => {
     if (blob) resolve(blob);
     else reject(new Error('Impossibile esportare la foto annotata.'));
@@ -277,8 +285,13 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   const strokeSample = get('photo-stroke-sample');
   const status = get('photo-status');
   const laserButton = get('photo-laser');
+  const closeButton = get('photo-close');
   let photo;
   let image;
+  let releaseImage;
+  let opening = false;
+  let closing = false;
+  let pendingSave = Promise.resolve(true);
   let draft;
   let activePointer;
   let dimensionStart;
@@ -417,11 +430,32 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   }
 
   function save(message = 'Annotazioni salvate su questo iPad.') {
-    const id = photo.id;
-    persist(photo).then(() => {
-      if (photo?.id === id && dialog.open && message && armedDimension === null) status.textContent = message;
-    },
-      error => { status.textContent = 'Salvataggio non riuscito. ' + error.message; });
+    const snapshot = { ...photo };
+    const task = pendingSave.then(() => persist(snapshot)).then(() => {
+      if (pendingSave === task && photo?.id === snapshot.id && dialog.open && !closing && message && armedDimension === null) {
+        status.textContent = message;
+      }
+      return true;
+    }, error => {
+      if (photo?.id === snapshot.id && dialog.open) status.textContent = 'Salvataggio non riuscito. ' + error.message;
+      return false;
+    });
+    pendingSave = task;
+    return task;
+  }
+
+  async function closePhoto() {
+    if (!dialog.open || closing) return;
+    closing = true;
+    closeButton.disabled = true;
+    status.textContent = 'Salvataggio delle annotazioni…';
+    const saved = await pendingSave || await save('');
+    if (saved) {
+      dialog.close();
+    } else {
+      closing = false;
+      closeButton.disabled = false;
+    }
   }
 
   function armDimension(index) {
@@ -458,7 +492,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   }
 
   canvas.addEventListener('pointerdown', event => {
-    if (!image || event.button > 0) return;
+    if (!image || closing || event.button > 0) return;
     if (activePointer !== undefined && event.pointerType !== 'pen') return;
     event.preventDefault();
     cancelHold();
@@ -629,7 +663,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     refreshStrokeSample();
   });
   bindAction(get('photo-undo'), () => {
-    if (!photo.strokes.length) return;
+    if (closing || !photo.strokes.length) return;
     redo.push(photo.strokes.at(-1));
     photo.strokes = photo.strokes.slice(0, -1);
     armedDimension = null;
@@ -639,15 +673,18 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     draw();
   });
   bindAction(get('photo-redo'), () => {
-    if (!redo.length) return;
+    if (closing || !redo.length) return;
     photo.strokes = [...photo.strokes, redo.pop()];
     save();
     draw();
   });
-  bindAction(get('photo-close'), () => dialog.close());
+  bindAction(closeButton, closePhoto);
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closePhoto(); });
   bindAction(laserButton, connectLaser);
   dialog.addEventListener('close', () => {
     cancelHold();
+    releaseImage?.();
+    releaseImage = null;
     image = null;
     activePointer = undefined;
     draft = null;
@@ -655,6 +692,8 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     armedDimension = null;
     editingDimension = null;
     handleDrag = null;
+    closing = false;
+    closeButton.disabled = false;
     onClose?.();
   });
   bindAction(get('photo-save'), () => {
@@ -664,7 +703,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   return {
     updateLaser,
     receiveMeasurement(meters) {
-      if (!dialog.open || armedDimension === null || laserState() !== 'listening' || !Number.isFinite(meters) || meters <= 0) return false;
+      if (!dialog.open || closing || armedDimension === null || laserState() !== 'listening' || !Number.isFinite(meters) || meters <= 0) return false;
       photo.strokes = photo.strokes.map((stroke, index) => index === armedDimension ? { ...stroke, meters } : stroke);
       armedDimension = null;
       updateLaser();
@@ -673,17 +712,30 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
       return true;
     },
     async open(record) {
-      const decoded = await loadPhoto(record.original);
-      photo = record;
-      image = decoded;
-      redo = [];
-      status.textContent = '';
-      choose(tool);
-      showSettings(false);
-      dialog.showModal();
-      fit();
-      palette.setCompact(false, false);
-      updateLaser();
+      if (dialog.open || opening || closing) return;
+      opening = true;
+      try {
+        const loaded = await loadPhoto(record.original);
+        photo = record;
+        image = loaded.image;
+        releaseImage = loaded.release;
+        pendingSave = Promise.resolve(true);
+        redo = [];
+        status.textContent = '';
+        choose(tool);
+        showSettings(false);
+        dialog.showModal();
+        fit();
+        palette.setCompact(false, false);
+        updateLaser();
+      } catch (error) {
+        releaseImage?.();
+        releaseImage = null;
+        image = null;
+        throw error;
+      } finally {
+        opening = false;
+      }
     }
   };
 }
