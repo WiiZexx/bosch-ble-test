@@ -794,15 +794,18 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
 .photo-sliders label { display: flex; justify-content: space-between; align-items: center; gap: .25rem; font-size: .8rem; }
 .photo-sliders input { inline-size: 54%; min-block-size: 28px; padding: 0; touch-action: none; }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) {
-  --slot: 43px;
-  --chip: clamp(24px, 3.65vw, 32px);
+  --dock-depth: clamp(78px, 10vw, 92px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   inline-size: min(44rem, calc(100% - 1rem));
-  padding: .12rem .45rem .45rem;
-  border-radius: 1.35rem;
+  padding: 0 .45rem;
+}
+#photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-palette-handle {
+  align-items: center;
 }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-palette-grip {
-  inline-size: min(30%, 8rem);
-  min-block-size: 26px;
+  inline-size: clamp(30px, 4vw, 44px);
+  min-block-size: 64%;
 }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-palette-grip svg {
   transform: rotate(90deg);
@@ -810,38 +813,42 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-palette-body {
   grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
   align-items: center;
-  gap: .36rem;
+  gap: .3rem;
 }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-history,
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-swatches {
   padding-inline: 0;
 }
+#photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-history {
+  grid-template-columns: auto;
+}
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-swatches {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  justify-self: center;
+  grid-template-columns: repeat(3, auto);
 }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-brushes {
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  padding: 0 .23rem;
+  padding: .18rem .2rem;
   border: 0;
   border-inline: 1px solid var(--line);
 }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-brushes button {
   min-inline-size: 0;
+  min-block-size: var(--dock-depth);
   margin-inline: 0;
 }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-brushes i {
-  inset: .28rem auto auto 50%;
-  inline-size: 42px;
+  inset: 14% auto auto 50%;
+  inline-size: var(--dock-depth);
   transform-origin: 0 50%;
   transform: translateY(-50%) rotate(90deg);
 }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-adjust-toggle {
   inline-size: var(--chip);
+  min-block-size: calc(1.6 * var(--chip));
   min-inline-size: 0;
   padding-inline: .16rem;
 }
-#photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-stroke-sample { inline-size: 65%; }
+#photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-stroke-sample { transform: rotate(90deg); }
 #photo-palette[data-side="bottom"] .photo-sliders {
   inset: auto auto calc(100% + .4rem) 50%;
   transform: translateX(-50%);
@@ -852,17 +859,32 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
   .collection-card { padding: .25rem .4rem; }
   #photo-active-brush { display: none; }
   #photo-palette[data-side="bottom"]:not([data-compact="true"]) {
+    --dock-depth: 62px;
     --chip: clamp(21px, 6.5vw, 29px);
+    padding-block: .2rem .35rem;
   }
   #photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-palette-body {
     grid-template-columns: max-content minmax(0, 1fr) max-content;
+    justify-items: center;
+    gap: .25rem;
   }
   #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-brushes {
     grid-column: 1 / -1;
     grid-row: 1;
+    justify-self: stretch;
     border: 0;
     border-block-end: 1px solid var(--line);
     padding: 0 0 .15rem;
+  }
+  #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-history {
+    grid-template-columns: repeat(2, auto);
+  }
+  #photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-adjust-toggle {
+    min-block-size: var(--chip);
+  }
+  #photo-palette[data-side="bottom"]:not([data-compact="true"]) #photo-stroke-sample {
+    inline-size: 65%;
+    transform: none;
   }
 }
 .photo-color-control { position: relative; }
