@@ -512,7 +512,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
 }
 .photo-brushes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .15rem;
   background: var(--background);
   padding: .18rem;
@@ -600,6 +600,7 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
     align-items: start;
   }
   .photo-brushes { grid-row: span 3; }
+  .photo-brushes button { font-size: .54rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .photo-brushes button::before { transition: none; }
