@@ -10,6 +10,7 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
     replaceChildren() { this.children = []; }
     append(...children) { this.children.push(...children); }
     click() { if (!this.disabled) this.dispatchEvent(new Event('click')); }
+    focus() { document.activeElement = this; }
     showModal() { this.open = true; }
     close() { this.open = false; this.dispatchEvent(new Event('close')); }
     setPointerCapture() {}
@@ -24,6 +25,9 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   const doorOptions = [...html.matchAll(/data-hinge="([^"]+)" data-swing="([^"]+)"/g)].map(([, hinge, swing]) =>
     Object.assign(new Element(), { dataset: { hinge, swing } }));
   element('door-dialog').querySelectorAll = () => doorOptions;
+  const quoteKeys = new Map([...html.matchAll(/data-quote-key="([^"]+)"/g)].map(([, quoteKey]) =>
+    [quoteKey, Object.assign(new Element(), { dataset: { quoteKey } })]));
+  element('quote-keypad').querySelectorAll = () => [...quoteKeys.values()];
   const characteristic = new Element();
   const device = Object.assign(new Element(), { name: 'Bosch PLR 50 C' });
   let writes = 0;
@@ -54,6 +58,12 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   const pointer = (type, x, y, id = 1, pointerType = 'pen') =>
     element('plan-canvas').dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
       { pointerId: id, clientX: x, clientY: y, button: 0, pointerType }));
+  const pencilTap = (control, withClick = false) => {
+    control.dispatchEvent(Object.assign(new Event('pointerup', { cancelable: true }),
+      { pointerType: 'pen', button: 0, clientX: 10, clientY: 10 }));
+    if (withClick) control.dispatchEvent(Object.assign(new Event('click', { cancelable: true }),
+      { pointerType: 'pen', detail: 1 }));
+  };
   const reading = metres => {
     const data = new DataView(new ArrayBuffer(20));
     [0xc0, 0x55, 0x10, 0x06].forEach((value, offset) => data.setUint8(offset, value));
@@ -72,7 +82,7 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.equal(walls().length, 1);
   assert.equal(walls()[0].measured, false);
 
-  element('ble-connect').click();
+  pencilTap(element('ble-connect'), true);
   await tick();
   element('ble-sync').click();
   await tick();
@@ -133,12 +143,12 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   element('dimension-list').children[0].click();
   reading(1);
   assert.equal(plan().openings[0].width, 1);
-  element('door-swing').click();
+  pencilTap(element('door-swing'));
   assert.equal(element('door-dialog').open, true);
-  doorOptions[3].click();
+  pencilTap(doorOptions[3], true);
   assert.equal(plan().openings[0].hinge, 'end');
   assert.equal(plan().openings[0].swing, -1);
-  element('dimension-list').children[1].click();
+  pencilTap(element('dimension-list').children[1]);
   assert.equal(element('quote-label').textContent, 'Altezza porta (m)');
   reading(2.125);
   assert.equal(plan().openings[0].height, 2.125);
@@ -236,33 +246,35 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   pointer('pointerup', 240, 330, 4, 'touch');
   assert.equal(walls().length, 1);
 
-  element('room-height').click();
+  pencilTap(element('room-height'));
   assert.equal(element('quote-value').readOnly, true);
   assert.equal(element('quote-value').inputMode, 'none');
   element('quote-arm').click();
-  element('quote-keypad-toggle').click();
+  pencilTap(element('quote-keypad-toggle'), true);
   assert.equal(element('quote-keypad').hidden, false);
-  for (const key of ['2', ',', '8', '4', 'Backspace']) {
-    element('quote-value').dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
-  }
+  for (const key of ['2', ',', '8', '4', 'back']) pencilTap(quoteKeys.get(key), true);
   assert.equal(element('quote-value').value, '2,8');
   reading(12);
   assert.equal(JSON.parse(saved).project.height, null);
-  element('quote-apply').click();
+  pencilTap(element('quote-apply'), true);
   assert.equal(JSON.parse(saved).project.height, 2.8);
 
   let exportedFile;
   navigator.canShare = ({ files }) => files.length === 1;
   navigator.share = async ({ files }) => { [exportedFile] = files; };
-  element('export-project').click();
+  pencilTap(element('project-open'));
+  assert.equal(element('project-menu').open, true);
+  pencilTap(element('export-project'), true);
   await tick();
   assert.match(exportedFile.name, /\.rilievo\.json$/);
   const beforeImport = JSON.parse(await exportedFile.text());
-  element('theme-toggle').click();
+  pencilTap(element('theme-toggle'), true);
   assert.equal(document.documentElement.dataset.theme, 'light');
   assert.equal(JSON.parse(saved).settings.theme, 'light');
   element('theme-toggle').click();
   assert.equal(document.documentElement.dataset.theme, 'dark');
+  pencilTap(element('room-name'));
+  assert.equal(document.activeElement, element('room-name'));
   element('import-file').files = [exportedFile];
   element('import-file').dispatchEvent(new Event('change'));
   await tick();

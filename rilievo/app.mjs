@@ -197,7 +197,7 @@ function render() {
       value.textContent = Number.isFinite(dimension.value) ? formatMetres(dimension.value) : '—';
       button.append(field, value);
       if (dimension.measured) button.dataset.measured = 'true';
-      button.addEventListener('click', () => openQuote(target, target.kind === 'opening' || target.field.startsWith('gap:')));
+      bindAction(button, () => openQuote(target, target.kind === 'opening' || target.field.startsWith('gap:')));
       list.append(button);
     }
   }
@@ -327,11 +327,18 @@ const bosch = createBoschConnection({
 updateBluetooth(bosch.state);
 bosch.start();
 
-function bindToolAction(button, action) {
+function bindAction(button, action) {
   let releaseTime = -Infinity;
+  button.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse') releaseTime = -Infinity;
+  });
   button.addEventListener('click', event => {
-    if ((event.detail > 0 || ['pen', 'touch'].includes(event.pointerType)) && Date.now() - releaseTime < 750) return;
-    if (!button.disabled) action();
+    if ((event.detail > 0 || ['pen', 'touch'].includes(event.pointerType)) && Date.now() - releaseTime < 750) {
+      releaseTime = -Infinity;
+      event.preventDefault();
+      return;
+    }
+    if (!button.disabled) action(event);
   });
   button.addEventListener('pointerup', event => {
     if (button.disabled || !['pen', 'touch'].includes(event.pointerType) || event.button > 0 || event.isPrimary === false) return;
@@ -339,10 +346,10 @@ function bindToolAction(button, action) {
     if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) return;
     event.preventDefault();
     releaseTime = Date.now();
-    action();
+    action(event);
   });
 }
-for (const button of toolButtons) bindToolAction(button, () => chooseTool(button.dataset.tool));
+for (const button of toolButtons) bindAction(button, () => chooseTool(button.dataset.tool));
 function copyElements(ids) {
   const walls = project.walls.filter(item => ids.has(item.id))
     .map(item => ({ ...item, points: getWallPoints(project, item) }));
@@ -350,19 +357,19 @@ function copyElements(ids) {
   announce(clipboard.length === 1 ? 'Elemento copiato. Tocca Incolla.' : clipboard.length + ' elementi copiati. Tocca Incolla.');
   refreshPlan();
 }
-bindToolAction($('copy-shapes'), () => {
+bindAction($('copy-shapes'), () => {
   const ids = groupSelection.size ? groupSelection : new Set([selection?.id]);
   if ([...project.walls, ...project.obstacles].some(item => ids.has(item.id))) copyElements(ids);
   else chooseTool('copy-pick');
 });
-bindToolAction($('paste-shapes'), () => chooseTool('paste'));
-$('ble-connect').addEventListener('click', () => {
+bindAction($('paste-shapes'), () => chooseTool('paste'));
+bindAction($('ble-connect'), () => {
   if (['ready', 'enabling', 'listening', 'reconnecting'].includes(phase)) bosch.disconnect();
   else bosch.connect();
 });
-$('ble-sync').addEventListener('click', () => bosch.enableSync());
-$('ble-reselect').addEventListener('click', () => bosch.reselect());
-$('door-swing').addEventListener('click', () => {
+bindAction($('ble-sync'), () => bosch.enableSync());
+bindAction($('ble-reselect'), () => bosch.reselect());
+bindAction($('door-swing'), () => {
   const door = itemFor(selection);
   if (selection?.kind !== 'opening' || door?.kind !== 'door') return;
   for (const option of doorOptions) {
@@ -371,19 +378,19 @@ $('door-swing').addEventListener('click', () => {
   }
   doorDialog.showModal();
 });
-$('door-close').addEventListener('click', () => doorDialog.close());
+bindAction($('door-close'), () => doorDialog.close());
 for (const option of doorOptions) {
-  option.addEventListener('click', () => {
+  bindAction(option, () => {
     if (selection?.kind !== 'opening') return;
     commit(next => setDoorSwing(next, selection.id, option.dataset.hinge, Number(option.dataset.swing)), 'Verso di apertura aggiornato.');
     doorDialog.close();
     render();
   });
 }
-$('room-height').addEventListener('click', () => openQuote({
+bindAction($('room-height'), () => openQuote({
   kind: 'room', field: 'height', title: 'Altezza stanza', label: 'Altezza', value: project.height
 }));
-$('quote-arm').addEventListener('click', () => {
+bindAction($('quote-arm'), () => {
   if (phase !== 'listening') return;
   armed = !armed;
   $('quote-status').textContent = armed
@@ -391,7 +398,7 @@ $('quote-arm').addEventListener('click', () => {
     : 'Attesa annullata.';
   updateArmButton();
 });
-$('quote-cancel').addEventListener('click', () => quoteDialog.close());
+bindAction($('quote-cancel'), () => quoteDialog.close());
 quoteDialog.addEventListener('close', () => {
   quote = null;
   armed = false;
@@ -407,7 +414,7 @@ function manualQuote(event) {
     $('quote-status').textContent = error.message;
   }
 }
-$('quote-apply').addEventListener('click', manualQuote);
+bindAction($('quote-apply'), manualQuote);
 quoteValue.addEventListener('input', disarmForManualEntry);
 quoteValue.addEventListener('keydown', event => {
   if (event.key === 'Enter') manualQuote(event);
@@ -423,14 +430,22 @@ if (useTouchKeypad) {
   quoteValue.readOnly = true;
   quoteValue.inputMode = 'none';
   keypadToggle.hidden = false;
-  keypadToggle.addEventListener('click', () => setQuoteKeypad(quoteKeypad.hidden));
-  quoteValue.addEventListener('click', () => setQuoteKeypad(true));
-  quoteKeypad.addEventListener('click', event => {
-    const key = event.target.closest('[data-quote-key]')?.dataset.quoteKey;
-    if (key) enterQuoteKey(key);
-  });
+  bindAction(keypadToggle, () => setQuoteKeypad(quoteKeypad.hidden));
+  bindAction(quoteValue, () => setQuoteKeypad(true));
+  for (const key of quoteKeypad.querySelectorAll('[data-quote-key]')) {
+    bindAction(key, () => enterQuoteKey(key.dataset.quoteKey));
+  }
 }
 
+// Keep native text editing while providing focus if WebKit drops the Pencil click.
+for (const input of [$('room-name'), quoteValue]) {
+  if (input.readOnly) continue;
+  input.addEventListener('pointerup', event => {
+    if (event.pointerType === 'pen' && event.button <= 0 && document.activeElement !== input) {
+      input.focus({ preventScroll: true });
+    }
+  });
+}
 function midpoint(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 function separation(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function touchPoints() {
@@ -781,12 +796,12 @@ function restoreHistory(from, to) {
   save();
   render();
 }
-$('undo').addEventListener('click', () => restoreHistory(undoStack, redoStack));
-$('redo').addEventListener('click', () => restoreHistory(redoStack, undoStack));
-$('fit').addEventListener('click', () => view.fit(project));
-$('zoom-in').addEventListener('click', () => view.zoom(1.25));
-$('zoom-out').addEventListener('click', () => view.zoom(0.8));
-$('delete-selection').addEventListener('click', () => {
+bindAction($('undo'), () => restoreHistory(undoStack, redoStack));
+bindAction($('redo'), () => restoreHistory(redoStack, undoStack));
+bindAction($('fit'), () => view.fit(project));
+bindAction($('zoom-in'), () => view.zoom(1.25));
+bindAction($('zoom-out'), () => view.zoom(0.8));
+bindAction($('delete-selection'), () => {
   if (!selection) return;
   try {
     commit(next => removeEntity(next, selection.kind, selection.id), 'Elemento eliminato. Puoi annullare la modifica.');
@@ -802,10 +817,10 @@ function setPreference(key, value) {
   save();
   render();
 }
-$('toggle-ortho').addEventListener('click', () => setPreference('ortho', !settings.ortho));
-$('toggle-grid').addEventListener('click', () => setPreference('grid', !settings.grid));
-$('toggle-dimensions').addEventListener('click', () => setPreference('dimensions', !settings.dimensions));
-$('theme-toggle').addEventListener('click', () => setPreference('theme', settings.theme === 'dark' ? 'light' : 'dark'));
+bindAction($('toggle-ortho'), () => setPreference('ortho', !settings.ortho));
+bindAction($('toggle-grid'), () => setPreference('grid', !settings.grid));
+bindAction($('toggle-dimensions'), () => setPreference('dimensions', !settings.dimensions));
+bindAction($('theme-toggle'), () => setPreference('theme', settings.theme === 'dark' ? 'light' : 'dark'));
 $('room-name').value = projectName;
 $('room-name').addEventListener('change', () => {
   projectName = $('room-name').value.trim().slice(0, 100) || 'Nuovo rilievo';
@@ -833,9 +848,9 @@ function closeProjectMenu(message) {
   projectMenu.close();
   if (message) announce(message);
 }
-$('project-open').addEventListener('click', () => projectMenu.showModal());
-$('project-close').addEventListener('click', () => closeProjectMenu());
-$('export-project').addEventListener('click', async () => {
+bindAction($('project-open'), () => projectMenu.showModal());
+bindAction($('project-close'), () => closeProjectMenu());
+bindAction($('export-project'), async () => {
   const extension = '.rilievo.json';
   const type = 'application/json';
   const contents = JSON.stringify(envelope());
@@ -858,7 +873,7 @@ $('export-project').addEventListener('click', async () => {
     button.disabled = false;
   }
 });
-$('export-svg').addEventListener('click', () => {
+bindAction($('export-svg'), () => {
   try {
     download(projectSvg(project), 'image/svg+xml', '.svg');
     closeProjectMenu('Pianta SVG esportata.');
@@ -866,7 +881,7 @@ $('export-svg').addEventListener('click', () => {
     closeProjectMenu(error.message);
   }
 });
-$('export-cad').addEventListener('click', async () => {
+bindAction($('export-cad'), async () => {
   const button = $('export-cad');
   button.disabled = true;
   try {
@@ -882,7 +897,7 @@ $('export-cad').addEventListener('click', async () => {
     button.disabled = false;
   }
 });
-$('import-project').addEventListener('click', () => $('import-file').click());
+bindAction($('import-project'), () => $('import-file').click());
 $('import-file').addEventListener('change', async () => {
   const input = $('import-file');
   const file = input.files[0];
@@ -905,7 +920,7 @@ $('import-file').addEventListener('change', async () => {
     closeProjectMenu('Importazione non riuscita. ' + error.message);
   }
 });
-$('clear-project').addEventListener('click', () => {
+bindAction($('clear-project'), () => {
   if (!project.walls.length && !project.obstacles.length && project.height === null) return closeProjectMenu();
   commit(() => {}, '');
   project = createProject();
@@ -915,7 +930,7 @@ $('clear-project').addEventListener('click', () => {
   view.fit(project);
   render();
 });
-$('fullscreen')?.addEventListener('click', async () => {
+bindAction($('fullscreen'), async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
     else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
