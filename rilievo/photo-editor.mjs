@@ -442,6 +442,21 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   const laserButton = get('photo-laser');
   const manualButton = get('photo-manual-quote');
   const closeButton = get('photo-close');
+  const styleToggle = get('photo-style');
+  const palettePanel = get('photo-palette');
+  const styleKey = 'borin-photo-palette-style';
+  let studio = false;
+  try { studio = localStorage.getItem(styleKey) === 'studio'; } catch { /* The switch still works for this session. */ }
+  function applyPaletteStyle() {
+    palettePanel.dataset.style = studio ? 'studio' : 'borin';
+    styleToggle.setAttribute('aria-pressed', String(studio));
+  }
+  applyPaletteStyle();
+  bindAction(styleToggle, () => {
+    studio = !studio;
+    applyPaletteStyle();
+    try { localStorage.setItem(styleKey, studio ? 'studio' : 'borin'); } catch { /* Keep the current choice in memory. */ }
+  });
   let photo;
   let image;
   let releaseImage;

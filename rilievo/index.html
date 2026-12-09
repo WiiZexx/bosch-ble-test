@@ -10,7 +10,7 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./app.css?v=40">
+  <link rel="stylesheet" href="./app.css?v=41">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -263,6 +263,7 @@
       <h2 id="photo-title">Annota foto</h2>
       <div class="photo-header-actions">
         <span id="photo-active-brush">Penna</span>
+        <button id="photo-style" class="button" type="button" aria-label="Palette Studio" aria-pressed="false">Studio</button>
         <button id="photo-close" class="button" type="button">Torna al progetto</button>
       </div>
     </header>
@@ -280,12 +281,30 @@
             <button id="photo-redo" class="button" type="button" aria-label="Ripristina" title="Ripristina"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg></button>
           </div>
           <div class="photo-brushes" id="photo-tools" role="group" aria-label="Pennelli">
-            <button class="button" type="button" data-brush="pen" title="Penna"><i aria-hidden="true"></i><span class="sr-only">Penna</span></button>
-            <button class="button" type="button" data-brush="pencil" title="Matita"><i aria-hidden="true"></i><span class="sr-only">Matita</span></button>
-            <button class="button" type="button" data-brush="marker" title="Pennarello"><i aria-hidden="true"></i><span class="sr-only">Pennarello</span></button>
-            <button class="button" type="button" data-brush="fountain" title="Stilografica"><i aria-hidden="true"></i><span class="sr-only">Stilografica</span></button>
-            <button class="button" type="button" data-brush="highlight" title="Evidenziatore"><i aria-hidden="true"></i><span class="sr-only">Evidenziatore</span></button>
-            <button class="button" type="button" data-brush="eraser" title="Gomma"><i aria-hidden="true"></i><span class="sr-only">Gomma</span></button>
+            <button class="button" type="button" data-brush="pen" data-studio-icon title="Penna">
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#pen"/></svg>
+              <span class="sr-only">Penna</span>
+            </button>
+            <button class="button" type="button" data-brush="pencil" data-studio-icon title="Matita">
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#pencil"/></svg>
+              <span class="sr-only">Matita</span>
+            </button>
+            <button class="button" type="button" data-brush="marker" data-studio-icon title="Pennarello">
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#marker"/></svg>
+              <span class="sr-only">Pennarello</span>
+            </button>
+            <button class="button" type="button" data-brush="fountain" data-studio-icon title="Stilografica">
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#fountain"/></svg>
+              <span class="sr-only">Stilografica</span>
+            </button>
+            <button class="button" type="button" data-brush="highlight" data-studio-icon title="Evidenziatore">
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#highlight"/></svg>
+              <span class="sr-only">Evidenziatore</span>
+            </button>
+            <button class="button" type="button" data-brush="eraser" data-studio-icon title="Gomma">
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#eraser"/></svg>
+              <span class="sr-only">Gomma</span>
+            </button>
             <button class="button" type="button" data-brush="line" title="Righello · traccia una linea dritta"><i aria-hidden="true"></i><span class="sr-only">Righello</span></button>
             <button class="button" type="button" data-brush="dimension" title="Quota laser da A a B"><i aria-hidden="true"></i><span class="sr-only">Quota laser</span></button>
           </div>

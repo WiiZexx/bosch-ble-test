@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Tool profiles adapted from Drawesome by Benji Taylor. See drawesome-LICENSE.txt. -->
+  <defs>
+    <linearGradient id="barrel">
+      <stop stop-color="#29343c"/>
+      <stop offset=".18" stop-color="#8295a1"/>
+      <stop offset=".36" stop-color="#536674"/>
+      <stop offset=".72" stop-color="#233442"/>
+      <stop offset=".89" stop-color="#435964"/>
+      <stop offset="1" stop-color="#202d37"/>
+    </linearGradient>
+    <linearGradient id="metal">
+      <stop stop-color="#61727b"/>
+      <stop offset=".25" stop-color="#d0dbdf"/>
+      <stop offset=".68" stop-color="#7c8f99"/>
+      <stop offset="1" stop-color="#40545e"/>
+    </linearGradient>
+    <linearGradient id="gold">
+      <stop stop-color="#aa8233"/>
+      <stop offset=".32" stop-color="#fae39f"/>
+      <stop offset=".74" stop-color="#d4aa52"/>
+      <stop offset="1" stop-color="#9a712d"/>
+    </linearGradient>
+    <linearGradient id="rubber">
+      <stop stop-color="#b77576"/>
+      <stop offset=".26" stop-color="#f6c3b4"/>
+      <stop offset=".78" stop-color="#d69692"/>
+      <stop offset="1" stop-color="#a76467"/>
+    </linearGradient>
+  </defs>
+  <symbol id="pen" viewBox="0 0 30 88">
+    <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#barrel)"/>
+    <path d="M15 4 19.4 25H10.6Z" fill="#33485c"/>
+    <path d="M5 31V29L9.4 21.4h11.2L25 29v2Z" fill="url(#metal)"/>
+  </symbol>
+  <symbol id="pencil" viewBox="0 0 30 88">
+    <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#barrel)"/>
+    <path d="M5 30 15 4 11.6 30Z" fill="#d2af80"/>
+    <path d="M11.6 30 15 4 18.4 30Z" fill="#f3dfb9"/>
+    <path d="M18.4 30 15 4 25 30Z" fill="#bb9568"/>
+    <path d="M11.5 13 15 4 18.5 13Z" fill="#263643"/>
+  </symbol>
+  <symbol id="marker" viewBox="0 0 30 88">
+    <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#barrel)"/>
+    <path d="M10.6 25 11.5 6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2L19.4 25Z" fill="#657f99"/>
+    <path d="M5 31V29l4.6-6.4h10.8L25 29v2Z" fill="url(#metal)"/>
+  </symbol>
+  <symbol id="fountain" viewBox="0 0 30 88">
+    <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#barrel)"/>
+    <path d="M11 25 11.7 11 15 4 18.3 11 19 25Z" fill="url(#gold)"/>
+    <path d="M14.64 8H15.36V13.75A1.3 1.3 0 1 1 14.64 13.75Z" fill="#6a512e"/>
+    <path d="M5 31V29l5.2-5.6h9.6L25 29v2Z" fill="url(#metal)"/>
+  </symbol>
+  <symbol id="highlight" viewBox="0 0 30 88">
+    <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#barrel)"/>
+    <path d="M8.4 24V12.6a1.2 1.2 0 0 1 .8-1.1l11.2-4.1a1.2 1.2 0 0 1 1.2 1.1V24Z" fill="url(#gold)"/>
+    <path d="M5 31V29l3.2-7h13.6L25 29v2Z" fill="url(#metal)"/>
+  </symbol>
+  <symbol id="eraser" viewBox="0 0 30 88">
+    <rect x="5" y="26" width="20" height="57" rx="2.5" fill="url(#barrel)"/>
+    <path d="M6.8 12a4.8 4.8 0 0 1 4.8-4.8h6.8a4.8 4.8 0 0 1 4.8 4.8v10H6.8Z" fill="url(#rubber)"/>
+    <path d="M5 21h20v7H5Z" fill="url(#metal)"/>
+  </symbol>
+</svg>

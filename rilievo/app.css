@@ -621,7 +621,7 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
   position: absolute;
   display: block;
   inset: 50% auto auto 15%;
-  inline-size: calc(106% * var(--profile, 1));
+  inline-size: 106%;
   block-size: var(--shaft);
   border-radius: 3px 0 0 3px;
   background:
@@ -687,16 +687,13 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
 }
 .photo-brushes [data-brush="eraser"] i {
   --shaft: 14px;
-  --profile: .53;
-  border-radius: 4px;
-  background:
-    linear-gradient(90deg, transparent 62%, #e8cdbb39 63% 65%, #6f414033 65% 100%),
-    linear-gradient(180deg, #f5cdbe, #d99790 48%, #ad6d69 90%);
-  -webkit-mask-image: none;
-  mask-image: none;
+  background: linear-gradient(180deg, #202c33, #46515a 22%, #293137 63%, #192126 92%);
 }
 .photo-brushes [data-brush="eraser"] i::before {
-  content: none;
+  inline-size: 19%;
+  border-radius: 4px 0 0 4px;
+  background: linear-gradient(180deg, #f3b4ad, #dc928d 55%, #af6866);
+  clip-path: none;
 }
 .photo-brushes [data-brush="line"] i {
   --shaft: 19px;
@@ -842,7 +839,7 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
 }
 #photo-palette[data-side="bottom"]:not([data-compact="true"]) .photo-brushes i {
   inset: 14% auto auto 50%;
-  inline-size: calc(var(--dock-depth) * var(--profile, 1));
+  inline-size: var(--dock-depth);
   transform-origin: 0 50%;
   transform: translateY(-50%) rotate(90deg);
 }
@@ -912,3 +909,25 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
 }
 .photo-color-control:has(input:focus-visible) { outline: 2px solid #09aad4; outline-offset: 2px; }
 .photo-color-control:has(input:disabled) { opacity: .46; }
+
+.photo-studio-icon { display: none; }
+#photo-palette[data-style="studio"] .photo-studio-icon {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: block;
+  inline-size: 22px;
+  block-size: 66px;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  pointer-events: none;
+}
+#photo-palette[data-style="studio"] [data-studio-icon] i { display: none; }
+#photo-palette[data-style="studio"][data-side="left"] .photo-studio-icon {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-studio-icon {
+  block-size: min(var(--dock-depth), 72px);
+  transform: translate(-50%, -50%);
+}
+#photo-palette[data-style="studio"][data-compact="true"] .photo-studio-icon {
+  block-size: 46px;
+}
