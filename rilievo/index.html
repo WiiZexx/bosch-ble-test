@@ -10,7 +10,8 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./app.css?v=42">
+  <link rel="stylesheet" href="./app.css?v=43">
+  <link rel="stylesheet" href="./studio-palette.css?v=43">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -24,10 +25,14 @@
         <label class="sr-only" for="room-name">Nome della stanza</label>
         <input id="room-name" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Nome della stanza" value="Stanza 1">
         <button id="collections-open" class="button" type="button" aria-haspopup="dialog">Raccolte</button>
-        <button id="project-open" class="button" type="button" aria-haspopup="dialog">Progetto</button>
         <button id="theme-toggle" class="button" type="button" aria-label="Tema scuro" aria-pressed="true" title="Passa al tema chiaro">Scuro</button>
       </div>
-      <section class="bluetooth" aria-label="Metro laser">
+      <details id="ble-menu" class="bluetooth" aria-label="Metro laser">
+        <summary id="ble-toggle" class="button" aria-controls="ble-controls">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>
+          <span>Bosch</span><span id="ble-indicator" aria-hidden="true"></span>
+        </summary>
+        <div id="ble-controls" class="ble-controls">
         <div class="ble-readout">
           <strong id="ble-status" role="status">Bosch scollegato</strong>
           <small id="ble-last">—</small>
@@ -35,7 +40,8 @@
         <button id="ble-connect" class="button primary" type="button">Connetti Bosch</button>
         <button id="ble-reselect" class="button" type="button" aria-label="Riseleziona Bosch" hidden>Riseleziona</button>
         <button id="ble-sync" class="button" type="button" disabled>Attiva invio misure</button>
-      </section>
+        </div>
+      </details>
     </header>
 
     <div class="drawing-layout">
@@ -228,6 +234,7 @@
   <dialog id="collections" class="collections-dialog" aria-labelledby="collections-title">
     <header class="dialog-heading">
       <h2 id="collections-title">Raccolte clienti</h2>
+      <button id="project-open" class="button" type="button" aria-haspopup="dialog">Opzioni tavola aperta</button>
       <button id="collections-close" class="button" type="button">Tavola</button>
     </header>
     <section id="collections-list-view">
@@ -258,6 +265,19 @@
     </section>
     <p id="collection-status" role="status"></p>
   </dialog>
+  <dialog id="collection-options" aria-labelledby="collection-options-title">
+    <header class="dialog-heading">
+      <h2 id="collection-options-title">Opzioni</h2>
+      <button id="collection-options-close" class="button" type="button">Chiudi</button>
+    </header>
+    <label for="collection-rename">Nome</label>
+    <input id="collection-rename" type="text" maxlength="60" autocomplete="off">
+    <p id="collection-options-status" role="status"></p>
+    <div class="dialog-actions">
+      <button id="collection-rename-save" class="button primary" type="button">Rinomina</button>
+      <button id="collection-remove" class="button danger" type="button">Elimina</button>
+    </div>
+  </dialog>
   <dialog id="photo-editor" class="photo-dialog" aria-labelledby="photo-title">
     <header class="dialog-heading">
       <div class="brand">
@@ -276,6 +296,7 @@
         <div class="photo-palette-handle">
           <button id="photo-palette-grip" class="button" type="button" aria-label="Sposta palette con trascinamento o tasti freccia">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h8M8 12h8M8 18h8"/></svg>
+            <svg class="studio-fold" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 6 6m-5 0h5V7m6 11-6-6m5 0h-5v5"/></svg>
           </button>
         </div>
         <div id="photo-palette-body">
@@ -326,6 +347,7 @@
             <span id="photo-stroke-sample" aria-hidden="true"></span>
             <span class="sr-only">Regola tratto</span>
           </button>
+          <button id="photo-studio-colors" class="button" type="button" aria-label="Colori Studio" aria-controls="photo-swatches" aria-expanded="false"><span aria-hidden="true"></span></button>
           <div id="photo-brush-settings" class="photo-sliders" hidden>
             <label>Spessore <input id="photo-width" type="range" min="1" max="40" value="4"></label>
             <label>Opacità <input id="photo-opacity" type="range" min="10" max="100" value="100"></label>

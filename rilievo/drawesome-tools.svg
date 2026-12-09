@@ -2,18 +2,20 @@
   <!-- Tool profiles adapted from Drawesome by Benji Taylor. See drawesome-LICENSE.txt. -->
   <defs>
     <linearGradient id="barrel">
-      <stop stop-color="#29343c"/>
-      <stop offset=".18" stop-color="#8295a1"/>
-      <stop offset=".36" stop-color="#536674"/>
-      <stop offset=".72" stop-color="#233442"/>
-      <stop offset=".89" stop-color="#435964"/>
-      <stop offset="1" stop-color="#202d37"/>
+      <stop stop-color="#202024"/>
+      <stop offset=".08" stop-color="#45454e"/>
+      <stop offset=".26" stop-color="#5a5a65"/>
+      <stop offset=".41" stop-color="#4e4e57"/>
+      <stop offset=".62" stop-color="#43434b"/>
+      <stop offset=".81" stop-color="#33333a"/>
+      <stop offset=".90" stop-color="#26262b"/>
+      <stop offset="1" stop-color="#35353c"/>
     </linearGradient>
     <linearGradient id="metal">
-      <stop stop-color="#61727b"/>
-      <stop offset=".25" stop-color="#d0dbdf"/>
-      <stop offset=".68" stop-color="#7c8f99"/>
-      <stop offset="1" stop-color="#40545e"/>
+      <stop stop-color="#45454e"/>
+      <stop offset=".25" stop-color="#d9d9de"/>
+      <stop offset=".68" stop-color="#a9a9b4"/>
+      <stop offset="1" stop-color="#56565f"/>
     </linearGradient>
     <linearGradient id="gold">
       <stop stop-color="#aa8233"/>
@@ -30,7 +32,7 @@
   </defs>
   <symbol id="pen" viewBox="0 0 30 88">
     <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#barrel)"/>
-    <path d="M15 4 19.4 25H10.6Z" fill="#33485c"/>
+    <path d="M15 4 19.4 25H10.6Z" fill="#f2f1ef"/>
     <path d="M5 31V29L9.4 21.4h11.2L25 29v2Z" fill="url(#metal)"/>
   </symbol>
   <symbol id="pencil" viewBox="0 0 30 88">
@@ -42,7 +44,7 @@
   </symbol>
   <symbol id="marker" viewBox="0 0 30 88">
     <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#barrel)"/>
-    <path d="M10.6 25 11.5 6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2L19.4 25Z" fill="#657f99"/>
+    <path d="M10.6 25 11.5 6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2L19.4 25Z" fill="#f2f1ef"/>
     <path d="M5 31V29l4.6-6.4h10.8L25 29v2Z" fill="url(#metal)"/>
   </symbol>
   <symbol id="fountain" viewBox="0 0 30 88">

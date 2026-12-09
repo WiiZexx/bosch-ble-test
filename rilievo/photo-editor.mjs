@@ -136,7 +136,7 @@ function bindPhotoPalette(get, stage) {
   const palette = get('photo-palette');
   const grip = get('photo-palette-grip');
   const margin = 8;
-  const placement = { side: 'right', along: 0.45, corner: null };
+  const placement = { side: palette.dataset.style === 'studio' ? 'bottom' : 'right', along: 0.5, corner: null };
   const brushes = [...palette.querySelectorAll('[data-brush]')];
   let drag;
   let animation;
@@ -238,6 +238,33 @@ function bindPhotoPalette(get, stage) {
     placement.side = side;
     placement.along = along;
     placement.corner = null;
+  }
+
+  function foldStudio() {
+    if (compact() || palette.dataset.style !== 'studio') return;
+    cancelAnimation();
+    const box = palette.getBoundingClientRect();
+    const bounds = stage.getBoundingClientRect();
+    const size = 56;
+    const left = placement.side === 'left';
+    const x = left ? 7 : Math.max(0, box.width - size - 7);
+    const y = Math.max(0, (box.height - size) / 2);
+    const destinationX = left ? bounds.left + margin : bounds.right - margin - size;
+    const destinationY = bounds.bottom - margin - size;
+    const close = () => {
+      placement.side = left ? 'left' : 'right';
+      placement.corner = 'bottom';
+      showCompact(true, true);
+      place();
+    };
+    spring((_, travel) => {
+      const progress = Math.min(1, travel);
+      const cut = [y, Math.max(0, box.width - size - x), y, x].map(value => value * progress);
+      return {
+        clipPath: `inset(${cut.map(value => value + 'px').join(' ')} round 42px)`,
+        transform: translate((destinationX - box.left - x) * progress, (destinationY - box.top - y) * progress)
+      };
+    }, 350, close);
   }
 
   function settle(before, velocity) {
@@ -360,6 +387,7 @@ function bindPhotoPalette(get, stage) {
     }
     if (!current.flying) {
       drag = null;
+      if (type === 'pointerup' && current.control === grip) foldStudio();
       return;
     }
     if (current.drop) return;
@@ -411,6 +439,11 @@ function bindPhotoPalette(get, stage) {
   }
 
   grip.addEventListener('keydown', event => {
+    if (palette.dataset.style === 'studio' && ['Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      foldStudio();
+      return;
+    }
     const sides = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'bottom' };
     if (!sides[event.key] && event.key !== 'ArrowUp') return;
     event.preventDefault();
@@ -423,7 +456,14 @@ function bindPhotoPalette(get, stage) {
   const observer = new ResizeObserver(() => { if (!drag) place(); });
   observer.observe(stage);
   observer.observe(palette);
-  return { place, reopen, isCompact: compact };
+  return {
+    place, reopen, isCompact: compact,
+    dockStudio() {
+      cancelAnimation();
+      setDock('bottom', 0.5);
+      reopen(false);
+    }
+  };
 }
 
 export function createPhotoEditor({ bindAction, persist, share, laserState, connectLaser, openManualQuote, onClose }) {
@@ -446,6 +486,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   const manualButton = get('photo-manual-quote');
   const closeButton = get('photo-close');
   const styleToggle = get('photo-style');
+  const studioColors = get('photo-studio-colors');
   const palettePanel = get('photo-palette');
   const styleKey = 'borin-photo-palette-style';
   let studio = false;
@@ -453,11 +494,14 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   function applyPaletteStyle() {
     palettePanel.dataset.style = studio ? 'studio' : 'borin';
     styleToggle.setAttribute('aria-pressed', String(studio));
+    studioColors.setAttribute('aria-expanded', 'false');
+    delete palettePanel.dataset.colors;
   }
   applyPaletteStyle();
   bindAction(styleToggle, () => {
     studio = !studio;
     applyPaletteStyle();
+    if (studio) palette.dockStudio();
     try { localStorage.setItem(styleKey, studio ? 'studio' : 'borin'); } catch { /* Keep the current choice in memory. */ }
   });
   let photo;
@@ -480,6 +524,11 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   const settings = new Map();
   const colorChosen = new Set();
   const palette = bindPhotoPalette(get, stage);
+  bindAction(studioColors, () => {
+    const open = studioColors.getAttribute('aria-expanded') !== 'true';
+    studioColors.setAttribute('aria-expanded', String(open));
+    palettePanel.dataset.colors = String(open);
+  });
 
   function updateLaser() {
     if (!dialog.open) return;
@@ -505,6 +554,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
   function refreshStrokeSample() {
     const brush = brushes[tool];
     strokeSample.style.setProperty('--sample-color', tool === 'eraser' ? 'var(--muted)' : color.value);
+    studioColors.style.setProperty('--studio-ink', color.value);
     strokeSample.style.setProperty('--sample-height', Math.max(2, Math.min(12, Number(width.value) * brush.width / 2)) + 'px');
     strokeSample.style.opacity = String(tool === 'eraser' ? 1 : brush.opacity * Number(opacity.value) / 100);
   }

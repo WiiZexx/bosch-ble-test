@@ -22,13 +22,21 @@ function query(request) {
   });
 }
 
-export function createCollections({ bindAction, getPlan, newPlan, openPlan, validatePlan, announce, laserState, connectLaser, openManualQuote }) {
+export function createCollections({ bindAction, getPlan, newPlan, openPlan, renameActivePlan, validatePlan, announce, laserState, connectLaser, openManualQuote }) {
   const get = id => document.getElementById(id);
   const status = get('collection-status');
   const dialog = get('collections');
+  const options = get('collection-options');
+  const rename = get('collection-rename');
+  const optionStatus = get('collection-options-status');
+  const remove = get('collection-remove');
+  const renameSave = get('collection-rename-save');
+  const activeKey = 'borin-rilievo-active-plan';
   let database;
   let selected = null;
   let activePlan = null;
+  let editing = null;
+  let attaching = false;
   let renderId = 0;
   let revision = 0;
   let prepared = null;
@@ -56,6 +64,32 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     const store = await db();
     const items = await query(store.transaction('items').objectStore('items').index('collection').getAll(id));
     return items.sort((a, b) => a.created - b.created);
+  }
+
+  async function editRecord(storeName, id, change) {
+    const database = await db();
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      let updated;
+      tx.oncomplete = () => resolve(updated);
+      tx.onabort = () => reject(tx.error ?? new Error('Dati locali non disponibili.'));
+      const request = store.get(id);
+      request.onsuccess = () => {
+        if (!request.result) return;
+        updated = change(request.result);
+        if (updated) store.put(updated);
+        else store.delete(id);
+      };
+    });
+  }
+
+  function rememberPlan(item) {
+    activePlan = item;
+    try {
+      if (item) sessionStorage.setItem(activeKey, item.id);
+      else sessionStorage.removeItem(activeKey);
+    } catch { /* The active drawing still works for this session. */ }
   }
 
   function invalidateExport() {
@@ -90,10 +124,10 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     }
   }
 
-  function attempt(action) {
+  function attempt(action, output = status) {
     return async () => {
       try { await action(); }
-      catch (error) { status.textContent = error.message || 'Operazione non riuscita.'; }
+      catch (error) { output.textContent = error.message || 'Operazione non riuscita.'; }
     };
   }
 
@@ -105,7 +139,7 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     }
   });
 
-  function card(label, kind, action, item, token) {
+  function card(label, kind, action, item, token, small = false) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'button collection-card';
@@ -113,7 +147,7 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     title.textContent = label;
     const detail = document.createElement('small');
     detail.textContent = kind;
-    if (item) {
+    if (item || small) {
       button.classList.add('collection-asset');
       const preview = document.createElement('span');
       preview.className = 'collection-preview';
@@ -128,12 +162,14 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
         image.src = url;
         preview.replaceChildren(image);
       };
-      if (item.kind === 'plan') {
+      if (!item) {
+        preview.textContent = '—';
+      } else if (item.kind === 'plan') {
         try { showImage(new Blob([projectSvg(item.document.project)], { type: 'image/svg+xml' })); }
         catch { preview.textContent = 'Tavola vuota'; }
       } else {
         showImage(item.original);
-        if (item.strokes.length) {
+        if (!small && item.strokes?.length) {
           previewTasks.set(preview, () => renderAnnotatedPhoto(item, 640).then(showImage).catch(() => {}));
           if (previewObserver) previewObserver.observe(preview);
           else previewTasks.get(preview)();
@@ -146,18 +182,124 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     return button;
   }
 
+  function iconButton(label, icon, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button collection-icon';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', icon);
+    svg.append(path);
+    button.append(svg);
+    bindAction(button, attempt(action));
+    return button;
+  }
+
+  function itemName(item) {
+    return item.kind === 'plan' ? item.document.name : item.name;
+  }
+
+  function openOptions(item, project, trigger) {
+    if (options.open) return;
+    editing = { item, project, trigger, confirming: false, saving: false };
+    get('collection-options-title').textContent = project ? 'Opzioni progetto' : 'Opzioni elemento';
+    rename.value = itemName(item);
+    optionStatus.textContent = '';
+    remove.hidden = project;
+    remove.textContent = 'Elimina';
+    renameSave.disabled = false;
+    options.showModal();
+  }
+
+  function bindHold(button, action) {
+    let press;
+    let suppress = false;
+    function cancel() {
+      clearTimeout(press?.timer);
+      press = null;
+    }
+    button.addEventListener('pointerdown', event => {
+      if (event.button > 0) return;
+      suppress = false;
+      cancel();
+      press = { x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+        suppress = true;
+        cancel();
+        action();
+      }, 460) };
+    });
+    button.addEventListener('pointermove', event => {
+      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 9) cancel();
+    });
+    for (const event of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(event, cancel);
+    for (const type of ['pointerup', 'click']) button.addEventListener(type, event => {
+      if (!suppress || (type === 'click' && !event.detail && !event.pointerType)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+    button.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      cancel();
+      suppress = true;
+      action();
+    });
+  }
+
+  const moreIcon = 'M5 12h.01M12 12h.01M19 12h.01';
+  const downloadIcon = 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4';
+  const shareIcon = 'M12 15V3m-4 4 4-4 4 4M8 11H5v10h14V11h-3';
+
+  function itemTile(item, token, action) {
+    const tile = document.createElement('div');
+    tile.className = 'collection-tile';
+    const button = card(itemName(item), item.kind === 'plan' ? 'Planimetria' : 'Foto', action, item, token);
+    const show = () => openOptions(item, false, button);
+    bindHold(button, show);
+    tile.append(button, iconButton('Opzioni · ' + itemName(item), moreIcon, show));
+    return tile;
+  }
+
+  function projectRow(project, cover, token) {
+    const row = document.createElement('div');
+    row.className = 'collection-row';
+    const button = card(project.name, 'Progetto', () => show(project), cover, token, true);
+    button.classList.add('collection-cover');
+    row.append(button,
+      iconButton('Scarica · ' + project.name, downloadIcon, async () => {
+        const file = await prepareExport(project);
+        if (file) download(file.blob, file.name);
+      }),
+      iconButton('Condividi · ' + project.name, shareIcon, async () => {
+        if (prepared?.projectId === project.id) return share(prepared.blob, prepared.name, 'Scegli una destinazione nel menu Apple.');
+        if (await prepareExport(project)) status.textContent = 'ZIP pronto. Tocca di nuovo Condividi per aprire il menu Apple.';
+      }),
+      iconButton('Opzioni · ' + project.name, moreIcon, () => openOptions(project, true, button)));
+    return row;
+  }
+
   async function refresh() {
     const token = ++renderId;
     const project = selected;
     const store = await db();
     const records = project ? await readItems(project.id) :
       (await query(store.transaction('projects').objectStore('projects').getAll())).sort((a, b) => b.created - a.created);
+    const covers = project ? [] : await Promise.all(records.map(record =>
+      query(store.transaction('items').objectStore('items').index('collection').get(record.id))));
     if (token !== renderId) return;
     get('collections-title').textContent = project?.name ?? 'Raccolte clienti';
     get('collections-list-view').hidden = Boolean(project);
     get('collection-detail').hidden = !project;
     dialog.classList.toggle('has-assets', Boolean(project));
     get('collection-export').disabled = exporting || !records.length;
+    const attach = get('collection-current');
+    attach.textContent = activePlan?.collection === project?.id && activePlan
+      ? 'Apri tavola già nel progetto' : 'Aggiungi tavola aperta';
+    attach.disabled = attaching || Boolean(activePlan && activePlan.collection !== project?.id);
+    attach.title = attach.disabled && !attaching ? 'La tavola aperta appartiene a un altro progetto.' : '';
     const list = get(project ? 'collection-assets' : 'collection-list');
     previewObserver?.disconnect();
     previewObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
@@ -170,14 +312,14 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     }, { root: list, rootMargin: '100px' }) : null;
     for (const url of previewUrls) URL.revokeObjectURL(url);
     previewUrls = [];
-    const cards = records.map(item => {
-      if (!project) return card(item.name, 'Progetto', () => show(item));
-      if (item.kind === 'plan') return card(item.document.name, 'Planimetria', () => editPlan(item), item, token);
-      return card(item.name, 'Foto', async () => {
+    const cards = records.map((item, index) => {
+      if (!project) return projectRow(item, covers[index], token);
+      if (item.kind === 'plan') return itemTile(item, token, () => editPlan(item));
+      return itemTile(item, token, async () => {
         const database = await db();
         const latest = await query(database.transaction('items').objectStore('items').get(item.id));
         if (latest) await photoEditor.open(latest);
-      }, item, token);
+      });
     });
     if (!cards.length) {
       const empty = document.createElement('p');
@@ -205,7 +347,7 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
 
   function editPlan(item) {
     openPlan(item.document);
-    activePlan = { ...item };
+    rememberPlan({ ...item });
     dialog.close();
   }
 
@@ -213,6 +355,73 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
   bind('collections-open', () => show());
   bind('collections-close', () => dialog.close());
   bind('collection-back', () => show(null));
+  let backdropPress;
+  const outside = event => {
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    return event.target === dialog && (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom);
+  };
+  dialog.addEventListener('pointerdown', event => { backdropPress = event.button === 0 && outside(event) ? event.pointerId : null; });
+  dialog.addEventListener('pointerup', event => {
+    if (backdropPress === event.pointerId && outside(event)) dialog.close();
+    backdropPress = null;
+  });
+  dialog.addEventListener('pointercancel', () => { backdropPress = null; });
+  bind('collection-options-close', () => options.close());
+  options.addEventListener('close', () => {
+    editing?.trigger.focus({ preventScroll: true });
+    editing = null;
+  });
+  rename.addEventListener('keydown', event => { if (event.key === 'Enter') renameSave.click(); });
+  function optionAction(button, action) {
+    bindAction(button, attempt(async () => {
+      const current = editing;
+      if (!current || current.saving) return;
+      current.saving = true;
+      try { await action(current); }
+      finally { current.saving = false; }
+    }, optionStatus));
+  }
+  optionAction(renameSave, async ({ item, project }) => {
+    const name = rename.value.trim();
+    if (!name) {
+      optionStatus.textContent = 'Scrivi un nome.';
+      return;
+    }
+    const updated = await editRecord(project ? 'projects' : 'items', item.id, latest =>
+      latest.kind === 'plan' ? { ...latest, document: { ...latest.document, name } } : { ...latest, name });
+    if (!updated) throw new Error('Elemento non disponibile.');
+    if (project && selected?.id === item.id) selected = updated;
+    if (!project && activePlan?.id === item.id) {
+      rememberPlan(updated);
+      renameActivePlan(name);
+    }
+    invalidateExport();
+    options.close();
+    await refresh();
+    status.textContent = 'Nome aggiornato.';
+  });
+  optionAction(remove, async current => {
+    if (current.project) return;
+    if (!current.confirming) {
+      current.confirming = true;
+      optionStatus.textContent = 'Eliminare “' + itemName(current.item) + '” dalla raccolta?';
+      remove.textContent = 'Conferma eliminazione';
+      renameSave.disabled = true;
+      return;
+    }
+    const id = current.item.id;
+    const oldActive = activePlan?.id === id ? activePlan : null;
+    if (oldActive) rememberPlan(null);
+    try { await editRecord('items', id, () => null); }
+    catch (error) {
+      if (oldActive && !activePlan) rememberPlan(oldActive);
+      throw error;
+    }
+    invalidateExport();
+    options.close();
+    await refresh();
+    status.textContent = 'Elemento eliminato.';
+  });
   bind('collection-create', async () => {
     const input = get('collection-name');
     const name = input.value.trim().slice(0, 60);
@@ -238,10 +447,24 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
   });
   bind('collection-current', async () => {
     const collection = selected;
-    const item = record(collection, { kind: 'plan', document: getPlan() });
-    await write(null, [item]);
-    invalidateExport();
-    if (collection === selected && dialog.open) editPlan(item);
+    if (!collection || attaching) return;
+    if (activePlan) {
+      if (activePlan.collection === collection.id) dialog.close();
+      return;
+    }
+    attaching = true;
+    const button = get('collection-current');
+    button.disabled = true;
+    try {
+      const item = record(collection, { kind: 'plan', document: getPlan() });
+      await write(null, [item]);
+      rememberPlan(item);
+      invalidateExport();
+      if (collection.id === selected?.id && dialog.open) dialog.close();
+    } finally {
+      attaching = false;
+      if (dialog.open) await refresh();
+    }
   });
   bind('collection-camera', () => get('collection-camera-file').click());
   bind('collection-gallery', () => get('collection-gallery-file').click());
@@ -279,25 +502,28 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
     await show(project);
     status.textContent = 'Progetto recuperato dal file ZIP.';
   }));
-  bind('collection-export', async () => {
-    const project = selected;
+  async function prepareExport(project) {
+    if (!project || exporting) return null;
+    if (prepared?.projectId === project.id) return prepared;
     const startRevision = revision;
     exporting = true;
     get('collection-export').disabled = true;
     status.textContent = 'Preparazione del pacchetto…';
     try {
       const blob = await exportCollection(project, await readItems(project.id));
-      if (project !== selected || startRevision !== revision) return;
+      if (startRevision !== revision) return null;
       const name = project.name.replace(/[<>:"/\\|?*\p{Cc}]/gu, '_') + '.zip';
-      prepared = { blob, name };
-      get('collection-save').disabled = get('collection-share').disabled = false;
+      prepared = { blob, name, projectId: project.id };
+      if (selected?.id === project.id) get('collection-save').disabled = get('collection-share').disabled = false;
       const mb = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 }).format(blob.size / 1000000);
       status.textContent = 'ZIP pronto · ' + (blob.size < 10000 ? Math.ceil(blob.size / 1000) + ' KB' : mb + ' MB');
+      return prepared;
     } finally {
       exporting = false;
-      await refresh();
+      if (selected?.id === project.id) await refresh();
     }
-  });
+  }
+  bind('collection-export', () => prepareExport(selected));
   bind('collection-save', () => {
     if (!prepared) return;
     download(prepared.blob, prepared.name);
@@ -315,6 +541,15 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, vali
 
   return {
     open: attempt(show),
+    async restore() {
+      let id;
+      try { id = sessionStorage.getItem(activeKey); } catch { return; }
+      if (!id) return;
+      const database = await db();
+      const item = await query(database.transaction('items').objectStore('items').get(id));
+      rememberPlan(item?.kind === 'plan' ? item : null);
+      if (activePlan) openPlan(activePlan.document);
+    },
     updateLaser: photoEditor.updateLaser,
     receiveMeasurement: photoEditor.receiveMeasurement,
     savePlan(document) {

@@ -1,0 +1,171 @@
+/* Studio tray, seating and tool lift adapted from Drawesome by Benji Taylor.
+   The MIT notice is in drawesome-LICENSE.txt. */
+#photo-studio-colors, #photo-palette-grip .studio-fold { display: none; }
+
+#photo-palette[data-style="studio"] {
+  --surface: #2b2b30;
+  --alternate: #35353b;
+  --ink: #e9e8e6;
+  --muted: #b4b4bb;
+  --line: #ffffff29;
+  --chip: 29px;
+  inline-size: 80px;
+  padding: .3rem 0;
+  border-color: #0009;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #35353b, #26262b);
+  box-shadow: inset 0 1px #ffffff1b, 0 10px 24px #0005;
+}
+
+#photo-palette[data-style="studio"][data-compact="true"] { inline-size: 57px; padding: .15rem; }
+#photo-palette[data-style="studio"] #photo-palette-grip > svg:first-child { display: none; }
+#photo-palette[data-style="studio"] #photo-palette-grip .studio-fold { display: block; transform: none; }
+#photo-palette[data-style="studio"]:not([data-compact="true"]) #photo-palette-grip {
+  min-block-size: 42px;
+}
+#photo-palette[data-style="studio"]:not([data-compact="true"]) .photo-history button,
+#photo-palette[data-style="studio"]:not([data-compact="true"]) #photo-adjust-toggle {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+}
+#photo-palette[data-style="studio"]:not([data-compact="true"]) .photo-brushes {
+  padding: 0;
+}
+#photo-palette[data-style="studio"]:not([data-compact="true"]) .photo-brushes button {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#photo-palette[data-style="studio"]:not([data-compact="true"]) .photo-studio-icon {
+  width: 23px;
+  height: 68px;
+  transition: transform 320ms cubic-bezier(.175,.885,.32,1.1), filter 220ms ease;
+}
+#photo-palette[data-style="studio"]:not([data-compact="true"]) .photo-brushes button[aria-pressed="true"] .photo-studio-icon {
+  filter: drop-shadow(0 3px 4px #0007);
+}
+#photo-palette[data-style="studio"]:not([data-compact="true"]) #photo-stroke-sample {
+  width: 6px;
+  height: 6px;
+  background: var(--ink);
+  transform: none;
+}
+#photo-palette[data-style="studio"]:not([data-compact="true"]) #photo-studio-colors {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  justify-self: center;
+}
+#photo-studio-colors span {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: conic-gradient(#ff383c,#ff8d28,#ffcc00,#34c759,#00c3d0,#0088ff,#6155f5,#d6336c,#ff383c);
+}
+#photo-studio-colors span::after {
+  content: "";
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--studio-ink, #e9e8e6);
+  box-shadow: 0 0 0 3px #35353b;
+}
+#photo-palette[data-style="studio"] .photo-swatches { display: none; }
+#photo-palette[data-style="studio"][data-colors="true"]:not([data-compact="true"]) .photo-swatches {
+  display: grid;
+  position: absolute;
+  inset: auto calc(100% + .4rem) 2rem auto;
+  grid-template-columns: repeat(3, auto);
+  padding: .55rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+#photo-palette[data-style="studio"][data-side="left"][data-colors="true"] .photo-swatches {
+  inset-inline: calc(100% + .4rem) auto;
+}
+#photo-palette[data-style="studio"][data-side="bottom"][data-colors="true"] .photo-swatches {
+  inset: auto 1.4rem calc(100% + .4rem) auto;
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) {
+  --dock-depth: 78px;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  inline-size: min(41rem, calc(100% - 1rem));
+  padding: 0 .58rem;
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-palette-handle {
+  grid-column: 2;
+  grid-row: 1;
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) #photo-palette-grip {
+  width: 40px;
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) #photo-palette-body {
+  grid-column: 1;
+  grid-row: 1;
+  grid-template-columns: auto minmax(0, 1fr) 40px 40px;
+  gap: .3rem;
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-history {
+  grid-template-columns: repeat(2, 34px);
+  gap: 0;
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-brushes {
+  position: relative;
+  grid-column: auto;
+  grid-row: auto;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  border: none;
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-brushes::before,
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-brushes::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 22px;
+  border-inline-start: 1px solid var(--line);
+  translate: 0 -50%;
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-brushes::before { left: 0; }
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-brushes::after { right: 0; }
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-brushes button {
+  height: var(--dock-depth);
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) [data-brush="pencil"] { order: -1; }
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-studio-icon {
+  inset: 20px auto auto 50%;
+  width: 30px;
+  height: 88px;
+  transform: translateX(-50%);
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-brushes button[aria-pressed="true"] .photo-studio-icon {
+  transform: translate(-50%, -13px);
+}
+#photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-brushes i {
+  inset-block-start: 21px;
+}
+@media (max-width: 550px) {
+  #photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) {
+    --dock-depth: 65px;
+    padding-inline: .33rem;
+  }
+  #photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) #photo-palette-body {
+    grid-template-columns: 31px minmax(0, 1fr) 34px 35px;
+    gap: .05rem;
+  }
+  #photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-history {
+    grid-template-columns: 1fr;
+  }
+  #photo-palette[data-style="studio"][data-side="bottom"]:not([data-compact="true"]) .photo-studio-icon { width: 23px; height: 72px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #photo-palette[data-style="studio"] .photo-studio-icon { transition: none; }
+}

@@ -141,7 +141,34 @@ button:focus-visible, input:focus-visible, canvas:focus-visible {
 
 .brand img { inline-size: 31px; block-size: 35px; }
 .brand h1 { margin: 0; font: 600 1.22rem/1.2 Georgia, serif; white-space: nowrap; }
-.bluetooth { justify-content: flex-end; }
+.bluetooth { display: block; position: relative; justify-self: end; }
+.bluetooth summary {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  padding: .3rem .55rem;
+  list-style: none;
+  cursor: pointer;
+}
+.bluetooth summary::-webkit-details-marker { display: none; }
+.bluetooth summary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+#ble-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+#ble-indicator[data-phase="listening"] { background: #89d7c2; }
+#ble-indicator[data-phase="ready"], #ble-indicator[data-phase="connecting"], #ble-indicator[data-phase="reconnecting"] { background: var(--iris-dark-mode); }
+.ble-controls {
+  position: absolute;
+  inset: calc(100% + .35rem) 0 auto auto;
+  z-index: 3;
+  display: grid;
+  gap: .35rem;
+  min-width: 14rem;
+  padding: .6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.bluetooth:not([open]) .ble-controls { display: none; }
 .ble-readout { min-inline-size: 0; max-inline-size: 13rem; }
 .ble-readout strong, .ble-readout small {
   display: block;
@@ -396,10 +423,8 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
 }
 
 @media (orientation: portrait), (max-width: 980px) {
-  .topbar { grid-template-columns: auto minmax(0, 1fr); gap: .4rem .8rem; }
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: .4rem .8rem; }
   .project-controls { justify-content: flex-end; }
-  .bluetooth { grid-column: 1 / -1; }
-  .ble-readout { margin-inline-end: auto; }
 }
 
 @media (orientation: portrait) {
@@ -492,6 +517,30 @@ dialog p { margin: .55rem 0; color: var(--muted); font-size: .85rem; }
   margin: .55rem 0;
 }
 .collection-items button { touch-action: pan-y; }
+#collection-list { grid-template-columns: 1fr; }
+.collection-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 44px);
+  align-items: center;
+  gap: .3rem;
+}
+.collection-row .collection-cover {
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: .05rem .6rem;
+  padding: .3rem;
+}
+.collection-cover .collection-preview { grid-row: span 2; height: 46px; }
+.collection-cover strong { align-self: end; text-overflow: ellipsis; }
+.collection-cover small { align-self: start; }
+.collection-icon { display: grid; place-items: center; min-width: 44px; padding: 0; }
+.collection-icon svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.collection-tile { position: relative; min-width: 0; }
+.collection-tile .collection-card { width: 100%; }
+.collection-tile .collection-icon { position: absolute; inset: .56rem .62rem auto auto; }
+#project-open { margin-inline-start: auto; }
+#collection-options[open] { z-index: 3; }
+#collection-options-status:empty { display: none; }
 html:has(#collections[open]):not(:has(#photo-editor[open])),
 body:has(#collections[open]):not(:has(#photo-editor[open])),
 #collections[open], #collections-list-view, #collection-detail { touch-action: pan-y; }
@@ -888,8 +937,11 @@ body:has(#collections[open]):not(:has(#photo-editor[open])),
   transform: translateX(-50%);
 }
 @media (max-width: 640px) {
-  .topbar { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
-  .project-controls { justify-content: stretch; }
+  .topbar { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem; }
+  .topbar .project-controls { grid-column: 1 / -1; grid-row: 2; justify-content: stretch; }
+  .topbar .bluetooth { grid-column: 2; grid-row: 1; }
+  #collections .dialog-heading { flex-wrap: wrap; }
+  #project-open { margin-inline-start: 0; }
   .collection-card { padding: .25rem .4rem; }
   #photo-active-brush { display: none; }
   #photo-palette[data-side="bottom"]:not([data-compact="true"]) {

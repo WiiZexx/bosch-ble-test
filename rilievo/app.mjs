@@ -307,6 +307,8 @@ function updateBluetooth(state) {
   phase = state.phase;
   if (phase !== 'idle' && phase !== 'unavailable') connectionWasAttempted = true;
   $('ble-status').textContent = state.message;
+  $('ble-indicator').dataset.phase = phase;
+  $('ble-toggle').setAttribute('aria-label', 'Bosch · ' + state.message);
   $('ble-connect').disabled = ['unavailable', 'connecting'].includes(phase);
   $('ble-connect').textContent = phase === 'reconnecting' ? 'Pausa ricerca' :
     ['ready', 'enabling', 'listening'].includes(phase) ? 'Disconnetti' : 'Connetti Bosch';
@@ -389,6 +391,16 @@ bindAction($('ble-connect'), () => {
 });
 bindAction($('ble-sync'), () => bosch.enableSync());
 bindAction($('ble-reselect'), () => bosch.reselect());
+const boschMenu = $('ble-menu');
+document.addEventListener('pointerdown', event => {
+  if (boschMenu.open && !boschMenu.contains(event.target)) boschMenu.open = false;
+});
+boschMenu.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && boschMenu.open) {
+    boschMenu.open = false;
+    $('ble-toggle').focus();
+  }
+});
 bindAction($('door-swing'), () => {
   const door = itemFor(selection);
   if (selection?.kind !== 'opening' || door?.kind !== 'door') return;
@@ -989,6 +1001,11 @@ if ('indexedDB' in window) {
         openQuote({ kind: 'photo', field: 'length', title: 'Quota sulla foto', label: 'Quota A–B', value, apply, cancel }),
       getPlan: () => JSON.parse(JSON.stringify(envelope())),
       newPlan: name => ({ name, project: createProject(), settings: { ...settings } }),
+      renameActivePlan: name => {
+        projectName = name;
+        $('room-name').value = name;
+        render();
+      },
       openPlan: source => {
         const restored = documentFrom(source);
         project = restored.project;
@@ -1003,7 +1020,7 @@ if ('indexedDB' in window) {
         render();
       }
     });
-    collections.open();
+    return collections.restore().then(() => collections.open());
   }).catch(error => announce('Raccolte non disponibili. ' + error.message));
 } else {
   bindAction($('collections-open'), () => announce('Lo spazio per le raccolte non è disponibile in questo browser.'));
