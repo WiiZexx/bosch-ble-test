@@ -44,13 +44,15 @@ function fixture() {
   return project;
 }
 
-test('a project ZIP restores its plan, original photo and editable annotations', async () => {
+test('a project ZIP restores its plan, original photo, annotations and original video', async () => {
   const document = { name: 'Piano terra', project: fixture(), settings: { theme: 'dark' } };
   const strokes = [{ tool: 'pencil', width: 0.02, opacity: 0.8, color: '#ff0011',
     points: [{ x: 0.2, y: 0.3, pressure: 0.5 }] }];
   strokes.push({ tool: 'dimension', meters: 1.275, points: [{ x: 0.2, y: 0.3 }, { x: 0.7, y: 0.6 }] });
   const photo = { kind: 'photo', name: 'Parete.jpg', original: new Blob(['originale'], { type: 'image/jpeg' }), strokes };
-  const blob = await exportCollection({ name: 'San Montana' }, [{ kind: 'plan', document }, photo], {
+  const clip = new Uint8Array(1024 * 1024 + 19).map((_, index) => index % 251);
+  const video = { kind: 'video', name: 'Panoramica', original: new Blob([clip], { type: 'video/quicktime' }) };
+  const blob = await exportCollection({ name: 'San Montana' }, [{ kind: 'plan', document }, photo, video], {
     dwg: async () => () => new TextEncoder().encode('AC1027'),
     renderPhoto: async () => new Blob(['anteprima'], { type: 'image/jpeg' })
   });
@@ -58,12 +60,16 @@ test('a project ZIP restores its plan, original photo and editable annotations',
   assert.ok(files.has('Planimetrie/001-piano-terra/piano-terra.dwg'));
   assert.ok(files.has('Planimetrie/001-piano-terra/piano-terra.pdf'));
   assert.ok(files.has('Foto/002/Annotata.jpg'));
+  assert.deepEqual(files.get('Video/003/Originale.mov'), clip);
   const restored = await importCollection(blob, value => value);
   assert.equal(restored.name, 'San Montana');
   assert.deepEqual(restored.items[0].document, document);
   assert.deepEqual(restored.items[1].strokes, strokes);
   assert.equal(restored.items[1].original.type, 'image/jpeg');
   assert.equal(await restored.items[1].original.text(), 'originale');
+  assert.equal(restored.items[2].name, 'Panoramica');
+  assert.equal(restored.items[2].original.type, 'video/quicktime');
+  assert.deepEqual(new Uint8Array(await restored.items[2].original.arrayBuffer()), clip);
 });
 
 test('exports two correctly named and typed offline files', async () => {

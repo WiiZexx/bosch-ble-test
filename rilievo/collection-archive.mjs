@@ -1,4 +1,4 @@
-import { makeZip, surveyExportEntries } from './cad-export.mjs';
+import { makeZip, surveyExportEntries, zipBlobEntry } from './cad-export.mjs';
 import { loadDwgConverter } from './dwg.mjs';
 import { renderAnnotatedPhoto } from './photo-editor.mjs';
 
@@ -10,8 +10,15 @@ const photoExtensions = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
   'image/gif': 'gif', 'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif'
 };
+const videoExtensions = {
+  'video/quicktime': 'mov', 'video/mp4': 'mp4', 'video/x-m4v': 'm4v',
+  'video/webm': 'webm', 'video/3gpp': '3gp', 'video/mpeg': 'mpeg'
+};
 
 export async function exportCollection(collection, items, { dwg = loadDwgConverter, renderPhoto = renderAnnotatedPhoto } = {}) {
+  if (items.reduce((size, item) => size + (item.original?.size ?? 0), 0) >= 0xffffffff) {
+    throw new Error('Il progetto supera il limite del formato ZIP.');
+  }
   const entries = [];
   const manifest = { format: 'borin-rilievo', version: 1, name: collection.name, items: [] };
   const convertDwg = items.some(item => item.kind === 'plan') ? await dwg() : null;
@@ -24,6 +31,12 @@ export async function exportCollection(collection, items, { dwg = loadDwgConvert
       entries.push({ name: path, bytes: encode(item.document) });
       for (const file of survey) entries.push({ ...file, name: directory + file.name });
       manifest.items.push({ kind: 'plan', path });
+    } else if (item.kind === 'video') {
+      const extension = videoExtensions[item.original.type] ??
+        (item.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? 'video').toLowerCase();
+      const original = 'Video/' + serial + '/Originale.' + extension;
+      entries.push(await zipBlobEntry(original, item.original));
+      manifest.items.push({ kind: 'video', name: item.name, mime: item.original.type, original });
     } else {
       const directory = 'Foto/' + serial + '/';
       const extension = photoExtensions[item.original.type] ??
@@ -94,6 +107,10 @@ export async function importCollection(file, validatePlan) {
       const original = find(item.original);
       const type = typeof item.mime === 'string' && item.mime.startsWith('image/') ? item.mime : '';
       items.push({ kind: 'photo', name: item.name.slice(0, 120), original: original.slice(0, original.size, type), strokes });
+    } else if (item?.kind === 'video' && typeof item.name === 'string') {
+      const original = find(item.original);
+      const type = typeof item.mime === 'string' && item.mime.startsWith('video/') ? item.mime : '';
+      items.push({ kind: 'video', name: item.name.slice(0, 120), original: original.slice(0, original.size, type) });
     } else {
       throw new Error('Tipo di elemento non riconosciuto.');
     }

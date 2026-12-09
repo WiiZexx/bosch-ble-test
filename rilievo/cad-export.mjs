@@ -376,13 +376,22 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
     return remainder;
 });
 
-function crc32(data) {
-  let remainder = 0xffffffff;
+function crc32Remainder(data, remainder = 0xffffffff) {
   for (const byte of data) remainder = (remainder >>> 8) ^ crcTable[(remainder ^ byte) & 255];
-  return (remainder ^ 0xffffffff) >>> 0;
+  return remainder;
 }
 
-// Store the two already-small files directly in the ZIP to avoid a runtime compression dependency.
+export async function zipBlobEntry(name, blob) {
+  let remainder = 0xffffffff;
+  const chunkSize = 1024 * 1024;
+  for (let offset = 0; offset < blob.size; offset += chunkSize) {
+    const chunk = await blob.slice(offset, offset + chunkSize).arrayBuffer();
+    remainder = crc32Remainder(new Uint8Array(chunk), remainder);
+  }
+  return { name, bytes: blob, checksum: (remainder ^ 0xffffffff) >>> 0 };
+}
+
+// Store files directly to avoid a runtime compression dependency.
 export function makeZip(entries) {
   const maxZipOffset = 0xffffffff;
   if (entries.length >= 0xffff) throw new Error('Il progetto contiene troppi file per un unico ZIP.');
@@ -390,17 +399,21 @@ export function makeZip(entries) {
   const directory = [];
   let position = 0;
   let directoryLength = 0;
-  for (const { name, bytes } of entries) {
+  for (const { name, bytes, checksum: knownChecksum } of entries) {
     const filename = utf8.encode(name);
-    const checksum = crc32(bytes);
+    const size = bytes.size ?? bytes.length;
+    const checksum = knownChecksum ?? ((crc32Remainder(bytes) ^ 0xffffffff) >>> 0);
+    if (position + 30 + filename.length + size + directoryLength + 46 + filename.length + 22 >= maxZipOffset) {
+      throw new Error('Il progetto supera il limite del formato ZIP.');
+    }
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
     local.setUint16(6, 0x0800, true);
     local.setUint16(12, 33, true);
     local.setUint32(14, checksum, true);
-    local.setUint32(18, bytes.length, true);
-    local.setUint32(22, bytes.length, true);
+    local.setUint32(18, size, true);
+    local.setUint32(22, size, true);
     local.setUint16(26, filename.length, true);
     payload.push(local.buffer, filename, bytes);
     const central = new DataView(new ArrayBuffer(46));
@@ -410,14 +423,13 @@ export function makeZip(entries) {
     central.setUint16(8, 0x0800, true);
     central.setUint16(14, 33, true);
     central.setUint32(16, checksum, true);
-    central.setUint32(20, bytes.length, true);
-    central.setUint32(24, bytes.length, true);
+    central.setUint32(20, size, true);
+    central.setUint32(24, size, true);
     central.setUint16(28, filename.length, true);
     central.setUint32(42, position, true);
     directory.push(central.buffer, filename);
-    position += local.byteLength + filename.length + bytes.length;
+    position += local.byteLength + filename.length + size;
     directoryLength += central.byteLength + filename.length;
-    if (position + directoryLength >= maxZipOffset) throw new Error('Il progetto supera il limite del formato ZIP.');
   }
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);

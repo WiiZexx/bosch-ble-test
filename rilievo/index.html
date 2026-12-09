@@ -10,11 +10,77 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./app.css?v=44">
-  <link rel="stylesheet" href="./studio-palette.css?v=44">
+  <link rel="stylesheet" href="./app.css?v=45">
+  <link rel="stylesheet" href="./studio-palette.css?v=45">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute;pointer-events:none">
+    <!-- Tool profiles adapted from Drawesome by Benji Taylor. See drawesome-LICENSE.txt. -->
+    <defs>
+      <linearGradient id="studio-barrel">
+        <stop stop-color="#202024"/>
+        <stop offset=".08" stop-color="#45454e"/>
+        <stop offset=".26" stop-color="#5a5a65"/>
+        <stop offset=".41" stop-color="#4e4e57"/>
+        <stop offset=".62" stop-color="#43434b"/>
+        <stop offset=".81" stop-color="#33333a"/>
+        <stop offset=".90" stop-color="#26262b"/>
+        <stop offset="1" stop-color="#35353c"/>
+      </linearGradient>
+      <linearGradient id="studio-metal">
+        <stop stop-color="#45454e"/>
+        <stop offset=".25" stop-color="#d9d9de"/>
+        <stop offset=".68" stop-color="#a9a9b4"/>
+        <stop offset="1" stop-color="#56565f"/>
+      </linearGradient>
+      <linearGradient id="studio-gold">
+        <stop stop-color="#aa8233"/>
+        <stop offset=".32" stop-color="#fae39f"/>
+        <stop offset=".74" stop-color="#d4aa52"/>
+        <stop offset="1" stop-color="#9a712d"/>
+      </linearGradient>
+      <linearGradient id="studio-rubber">
+        <stop stop-color="#b77576"/>
+        <stop offset=".26" stop-color="#f6c3b4"/>
+        <stop offset=".78" stop-color="#d69692"/>
+        <stop offset="1" stop-color="#a76467"/>
+      </linearGradient>
+    </defs>
+    <symbol id="studio-pen" viewBox="0 0 30 88">
+      <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#studio-barrel) #45454e"/>
+      <path d="M15 4 19.4 25H10.6Z" fill="#f2f1ef"/>
+      <path d="M5 31V29L9.4 21.4h11.2L25 29v2Z" fill="url(#studio-metal) #a9a9b4"/>
+    </symbol>
+    <symbol id="studio-pencil" viewBox="0 0 30 88">
+      <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#studio-barrel) #45454e"/>
+      <path d="M5 30 15 4 11.6 30Z" fill="#d2af80"/>
+      <path d="M11.6 30 15 4 18.4 30Z" fill="#f3dfb9"/>
+      <path d="M18.4 30 15 4 25 30Z" fill="#bb9568"/>
+      <path d="M11.5 13 15 4 18.5 13Z" fill="#263643"/>
+    </symbol>
+    <symbol id="studio-marker" viewBox="0 0 30 88">
+      <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#studio-barrel) #45454e"/>
+      <path d="M10.6 25 11.5 6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2L19.4 25Z" fill="#f2f1ef"/>
+      <path d="M5 31V29l4.6-6.4h10.8L25 29v2Z" fill="url(#studio-metal) #a9a9b4"/>
+    </symbol>
+    <symbol id="studio-fountain" viewBox="0 0 30 88">
+      <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#studio-barrel) #45454e"/>
+      <path d="M11 25 11.7 11 15 4 18.3 11 19 25Z" fill="url(#studio-gold) #fae39f"/>
+      <path d="M14.64 8H15.36V13.75A1.3 1.3 0 1 1 14.64 13.75Z" fill="#6a512e"/>
+      <path d="M5 31V29l5.2-5.6h9.6L25 29v2Z" fill="url(#studio-metal) #a9a9b4"/>
+    </symbol>
+    <symbol id="studio-highlight" viewBox="0 0 30 88">
+      <rect x="5" y="29" width="20" height="54" rx="2.5" fill="url(#studio-barrel) #45454e"/>
+      <path d="M8.4 24V12.6a1.2 1.2 0 0 1 .8-1.1l11.2-4.1a1.2 1.2 0 0 1 1.2 1.1V24Z" fill="url(#studio-gold) #fae39f"/>
+      <path d="M5 31V29l3.2-7h13.6L25 29v2Z" fill="url(#studio-metal) #a9a9b4"/>
+    </symbol>
+    <symbol id="studio-eraser" viewBox="0 0 30 88">
+      <rect x="5" y="26" width="20" height="57" rx="2.5" fill="url(#studio-barrel) #45454e"/>
+      <path d="M6.8 12a4.8 4.8 0 0 1 4.8-4.8h6.8a4.8 4.8 0 0 1 4.8 4.8v10H6.8Z" fill="url(#studio-rubber) #d69692"/>
+      <path d="M5 21h20v7H5Z" fill="url(#studio-metal) #a9a9b4"/>
+    </symbol>
+  </svg>
   <div class="survey-app">
     <header class="topbar">
       <div class="brand">
@@ -252,8 +318,10 @@
         <button id="collection-plan" class="button primary" type="button">Nuova planimetria</button>
         <button id="collection-current" class="button" type="button">Aggiungi tavola aperta</button>
         <button id="collection-camera" class="button" type="button">Scatta foto</button>
+        <button id="collection-video" class="button" type="button">Registra video</button>
         <button id="collection-gallery" class="button" type="button">Importa foto</button>
         <input id="collection-camera-file" type="file" accept="image/*" capture="environment" hidden>
+        <input id="collection-video-file" type="file" accept="video/*" capture="environment" hidden>
         <input id="collection-gallery-file" type="file" accept="image/*" multiple hidden>
       </div>
       <div id="collection-assets" class="collection-items" aria-label="Elementi del progetto" tabindex="0"></div>
@@ -306,27 +374,27 @@
           </div>
           <div class="photo-brushes" id="photo-tools" role="group" aria-label="Pennelli">
             <button class="button" type="button" data-brush="pen" data-studio-icon title="Penna">
-              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#pen"/></svg>
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="#studio-pen" xlink:href="#studio-pen"/></svg>
               <span class="sr-only">Penna</span>
             </button>
             <button class="button" type="button" data-brush="pencil" data-studio-icon title="Matita">
-              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#pencil"/></svg>
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="#studio-pencil" xlink:href="#studio-pencil"/></svg>
               <span class="sr-only">Matita</span>
             </button>
             <button class="button" type="button" data-brush="marker" data-studio-icon title="Pennarello">
-              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#marker"/></svg>
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="#studio-marker" xlink:href="#studio-marker"/></svg>
               <span class="sr-only">Pennarello</span>
             </button>
             <button class="button" type="button" data-brush="fountain" data-studio-icon title="Stilografica">
-              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#fountain"/></svg>
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="#studio-fountain" xlink:href="#studio-fountain"/></svg>
               <span class="sr-only">Stilografica</span>
             </button>
             <button class="button" type="button" data-brush="highlight" data-studio-icon title="Evidenziatore">
-              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#highlight"/></svg>
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="#studio-highlight" xlink:href="#studio-highlight"/></svg>
               <span class="sr-only">Evidenziatore</span>
             </button>
             <button class="button" type="button" data-brush="eraser" data-studio-icon title="Gomma">
-              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="./drawesome-tools.svg#eraser"/></svg>
+              <i aria-hidden="true"></i><svg class="photo-studio-icon" viewBox="0 0 30 88" aria-hidden="true"><use href="#studio-eraser" xlink:href="#studio-eraser"/></svg>
               <span class="sr-only">Gomma</span>
             </button>
             <button class="button" type="button" data-brush="line" title="Righello · traccia una linea dritta"><i aria-hidden="true"></i><span class="sr-only">Righello</span></button>
@@ -361,6 +429,13 @@
       <button id="photo-laser" class="button" type="button" hidden>Connetti Bosch</button>
       <button id="photo-save" class="button" type="button">Salva originale in Foto</button>
     </footer>
+  </dialog>
+  <dialog id="collection-video-player" aria-labelledby="collection-video-title">
+    <header class="dialog-heading">
+      <h2 id="collection-video-title">Video</h2>
+      <button id="collection-video-close" class="button" type="button">Chiudi</button>
+    </header>
+    <video id="collection-video-source" controls playsinline preload="metadata"></video>
   </dialog>
 </body>
 </html>

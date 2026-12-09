@@ -31,6 +31,9 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, rena
   const optionStatus = get('collection-options-status');
   const remove = get('collection-remove');
   const renameSave = get('collection-rename-save');
+  const player = get('collection-video-player');
+  const video = get('collection-video-source');
+  let playingUrl;
   const activeKey = 'borin-rilievo-active-plan';
   let database;
   let selected = null;
@@ -183,6 +186,9 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, rena
       } else if (item.kind === 'plan') {
         try { showImage(new Blob([projectSvg(item.document.project)], { type: 'image/svg+xml' })); }
         catch { preview.textContent = 'Tavola vuota'; }
+      } else if (item.kind === 'video') {
+        preview.classList.add('collection-video-preview');
+        preview.textContent = '▶';
       } else {
         showImage(item.original);
         if (!small && item.strokes?.length) {
@@ -272,7 +278,8 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, rena
   function itemTile(item, token, action) {
     const tile = document.createElement('div');
     tile.className = 'collection-tile';
-    const button = card(itemName(item), item.kind === 'plan' ? 'Planimetria' : 'Foto', action, item, token);
+    const kinds = { plan: 'Planimetria', photo: 'Foto', video: 'Video' };
+    const button = card(itemName(item), kinds[item.kind], action, item, token);
     const show = () => openOptions(item, false, button);
     bindHold(button, show);
     tile.append(button, iconButton('Opzioni · ' + itemName(item), moreIcon, show));
@@ -333,7 +340,12 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, rena
       return itemTile(item, token, async () => {
         const database = await db();
         const latest = await query(database.transaction('items').objectStore('items').get(item.id));
-        if (latest) await photoEditor.open(latest);
+        if (latest?.kind === 'video') {
+          playingUrl = URL.createObjectURL(latest.original);
+          video.src = playingUrl;
+          get('collection-video-title').textContent = latest.name;
+          player.showModal();
+        } else if (latest) await photoEditor.open(latest);
       });
     });
     if (!cards.length) {
@@ -482,6 +494,45 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, rena
     }
   });
   bind('collection-camera', () => get('collection-camera-file').click());
+  let videoCollection;
+  bind('collection-video', () => {
+    videoCollection = selected;
+    get('collection-video-file').click();
+  });
+  bind('collection-video-close', () => player.close());
+  player.addEventListener('close', () => {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    if (playingUrl) URL.revokeObjectURL(playingUrl);
+    playingUrl = null;
+  });
+  get('collection-video-file').addEventListener('change', attempt(async () => {
+    const input = get('collection-video-file');
+    const file = input.files[0];
+    input.value = '';
+    const collection = videoCollection;
+    videoCollection = null;
+    if (!collection || !file) return;
+    const knownVideos = { mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm' };
+    const extension = file.name.split('.').at(-1).toLowerCase();
+    const type = file.type.startsWith('video/') ? file.type : knownVideos[extension];
+    if (!type || !file.size) throw new Error('Seleziona un video valido.');
+    status.textContent = 'Salvataggio del video…';
+    const item = record(collection, { kind: 'video', name: file.name || 'Video', original: file.slice(0, file.size, type) });
+    try { await write(null, [item]); }
+    catch (error) {
+      if (error.name === 'QuotaExceededError') throw new Error('Spazio insufficiente per salvare questo video.');
+      // Some iPad camera files must be copied out of their temporary storage before IndexedDB can keep them.
+      item.original = new Blob([await file.arrayBuffer()], { type });
+      await write(null, [item]);
+    }
+    invalidateExport();
+    if (collection.id === selected?.id && dialog.open) {
+      await refresh();
+      status.textContent = 'Video salvato nel progetto.';
+    }
+  }));
   bind('collection-gallery', () => get('collection-gallery-file').click());
   for (const id of ['collection-camera-file', 'collection-gallery-file']) {
     get(id).addEventListener('change', attempt(async () => {
