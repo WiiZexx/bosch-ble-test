@@ -1,5 +1,5 @@
 import { createPhotoEditor, renderAnnotatedPhoto } from './photo-editor.mjs';
-import { projectSvg } from './plan-view.mjs';
+import { projectBounds, projectSvg } from './plan-view.mjs';
 import { exportCollection, importCollection } from './collection-archive.mjs';
 
 function openDatabase() {
@@ -64,6 +64,21 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, rena
     const store = await db();
     const items = await query(store.transaction('items').objectStore('items').index('collection').getAll(id));
     return items.sort((a, b) => a.created - b.created);
+  }
+
+  function readCover(database, id) {
+    return new Promise((resolve, reject) => {
+      const request = database.transaction('items').objectStore('items').index('collection').openCursor(id);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return resolve(null);
+        const item = cursor.value;
+        const plan = item.kind === 'plan' && item.document?.project;
+        if ((item.kind === 'photo' && item.original?.size) || (plan && projectBounds(plan))) resolve(item);
+        else cursor.continue();
+      };
+    });
   }
 
   async function editRecord(storeName, id, change) {
@@ -151,6 +166,7 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, rena
       button.classList.add('collection-asset');
       const preview = document.createElement('span');
       preview.className = 'collection-preview';
+      preview.setAttribute('aria-hidden', 'true');
       const showImage = blob => {
         if (token !== renderId) return;
         if (preview.firstChild) URL.revokeObjectURL(preview.firstChild.src);
@@ -287,8 +303,7 @@ export function createCollections({ bindAction, getPlan, newPlan, openPlan, rena
     const store = await db();
     const records = project ? await readItems(project.id) :
       (await query(store.transaction('projects').objectStore('projects').getAll())).sort((a, b) => b.created - a.created);
-    const covers = project ? [] : await Promise.all(records.map(record =>
-      query(store.transaction('items').objectStore('items').index('collection').get(record.id))));
+    const covers = project ? [] : await Promise.all(records.map(record => readCover(store, record.id)));
     if (token !== renderId) return;
     get('collections-title').textContent = project?.name ?? 'Raccolte clienti';
     get('collections-list-view').hidden = Boolean(project);

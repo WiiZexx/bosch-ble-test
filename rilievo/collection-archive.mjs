@@ -6,6 +6,10 @@ const encode = value => new TextEncoder().encode(JSON.stringify(value));
 const decoder = new TextDecoder();
 const manifestName = 'Progetto.borin.json';
 const blobBytes = async blob => new Uint8Array(await blob.arrayBuffer());
+const photoExtensions = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+  'image/gif': 'gif', 'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif'
+};
 
 export async function exportCollection(collection, items, { dwg = loadDwgConverter, renderPhoto = renderAnnotatedPhoto } = {}) {
   const entries = [];
@@ -22,7 +26,8 @@ export async function exportCollection(collection, items, { dwg = loadDwgConvert
       manifest.items.push({ kind: 'plan', path });
     } else {
       const directory = 'Foto/' + serial + '/';
-      const extension = (item.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? 'img').toLowerCase();
+      const extension = photoExtensions[item.original.type] ??
+        (item.name.match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? 'img').toLowerCase();
       const original = directory + 'Originale.' + extension;
       const annotation = directory + 'Annotazioni.json';
       entries.push({ name: original, bytes: await blobBytes(item.original) });
