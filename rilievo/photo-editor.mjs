@@ -10,6 +10,8 @@ const brushes = {
   eraser: { width: 3, opacity: 1 },
   dimension: { width: 1, opacity: 1 }
 };
+const photoMeasure = { edge: '#153147', mark: '#d4f4ff' };
+const activePhotoMeasure = { edge: '#6944ac', mark: '#eee7fa' };
 
 async function loadPhoto(blob) {
   const url = URL.createObjectURL(blob);
@@ -68,13 +70,14 @@ function paintInk(canvas, strokes) {
   ctx.globalAlpha = 1;
 }
 
-function composite(canvas, ink, image, strokes) {
+function composite(canvas, ink, image, strokes, activeDimension = null) {
   paintInk(ink, strokes);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   ctx.drawImage(ink, 0, 0);
-  for (const stroke of strokes) {
+  for (const [index, stroke] of strokes.entries()) {
     if (stroke.tool !== 'dimension' || stroke.points.length < 2) continue;
+    const palette = index === activeDimension ? activePhotoMeasure : photoMeasure;
     const [a, b] = [stroke.points[0], stroke.points.at(-1)].map(point =>
       ({ x: point.x * canvas.width, y: point.y * canvas.height }));
     const length = Math.hypot(b.x - a.x, b.y - a.y);
@@ -90,10 +93,10 @@ function composite(canvas, ink, image, strokes) {
       ctx.moveTo(point.x - tx, point.y - ty);
       ctx.lineTo(point.x + tx, point.y + ty);
     }
-    ctx.strokeStyle = '#153147';
+    ctx.strokeStyle = palette.edge;
     ctx.lineWidth = 4 * unit;
     ctx.stroke();
-    ctx.strokeStyle = '#d4f4ff';
+    ctx.strokeStyle = palette.mark;
     ctx.lineWidth = 1.8 * unit;
     ctx.stroke();
     const label = Number.isFinite(stroke.meters) ? formatMetres(stroke.meters) : 'A–B · —';
@@ -103,7 +106,7 @@ function composite(canvas, ink, image, strokes) {
     const textWidth = ctx.measureText(label).width + 10 * unit;
     const x = Math.max(textWidth / 2, Math.min(canvas.width - textWidth / 2, (a.x + b.x) / 2));
     const y = Math.max(10 * unit, Math.min(canvas.height - 10 * unit, (a.y + b.y) / 2 - 13 * unit));
-    ctx.fillStyle = '#153147';
+    ctx.fillStyle = palette.edge;
     ctx.fillRect(x - textWidth / 2, y - 9 * unit, textWidth, 18 * unit);
     ctx.fillStyle = '#fff';
     ctx.fillText(label, x, y);
@@ -545,17 +548,18 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
       if (!image) return;
       const strokes = handleDrag ? photo.strokes.map((stroke, index) => index === handleDrag.index ?
         { ...stroke, points: handleDrag.points } : stroke) : photo.strokes;
-      composite(canvas, ink, image, draft && !heldDimension ? [...strokes, draft] : strokes);
+      const active = draft?.tool === 'dimension' && !heldDimension ? strokes.length : editingDimension ?? armedDimension;
+      composite(canvas, ink, image, draft && !heldDimension ? [...strokes, draft] : strokes, active);
       if (dimensionStart) {
         const ctx = canvas.getContext('2d');
         const x = dimensionStart.x * canvas.width;
         const y = dimensionStart.y * canvas.height;
         ctx.beginPath();
         ctx.arc(x, y, 5, 0, 2 * Math.PI);
-        ctx.fillStyle = '#d4f4ff';
+        ctx.fillStyle = activePhotoMeasure.mark;
         ctx.fill();
         ctx.lineWidth = 2;
-        ctx.strokeStyle = '#153147';
+        ctx.strokeStyle = activePhotoMeasure.edge;
         ctx.stroke();
       }
       if (editingDimension !== null && strokes[editingDimension]?.tool === 'dimension') {
@@ -566,12 +570,12 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
           const y = point.y * canvas.height;
           ctx.beginPath();
           ctx.arc(x, y, radius, 0, 2 * Math.PI);
-          ctx.fillStyle = '#d4f4ff';
+          ctx.fillStyle = activePhotoMeasure.mark;
           ctx.fill();
           ctx.lineWidth = radius / 5;
-          ctx.strokeStyle = '#153147';
+          ctx.strokeStyle = activePhotoMeasure.edge;
           ctx.stroke();
-          ctx.fillStyle = '#153147';
+          ctx.fillStyle = activePhotoMeasure.edge;
           ctx.font = '700 ' + (radius * 1.15) + 'px system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -773,7 +777,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
         else if (dragged || dimensionStart) {
           const a = dragged ? first : dimensionStart;
           if (a.x !== last.x || a.y !== last.y) {
-            const stroke = { tool: 'dimension', points: [a, last], meters: null, color: '#d4f4ff', width: 0.01, opacity: 1 };
+            const stroke = { tool: 'dimension', points: [a, last], meters: null, color: photoMeasure.mark, width: 0.01, opacity: 1 };
             photo.strokes = [...photo.strokes, stroke];
             redo = [];
             armDimension(photo.strokes.length - 1);
