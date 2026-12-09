@@ -390,6 +390,22 @@ export function createPlanView(canvas, projectForView) {
         ctx.stroke();
       }
     }
+    if (appearance.moveGrip) {
+      const { x, y } = toScreen(appearance.moveGrip);
+      ctx.fillStyle = background;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      for (const [dx, dy] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) {
+        ctx.beginPath();
+        ctx.arc(x + dx, y + dy, 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     if (appearance.draft) {
       const { start, end, tool } = appearance.draft;
       const a = toScreen(start);

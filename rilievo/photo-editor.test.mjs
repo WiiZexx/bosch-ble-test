@@ -15,6 +15,7 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
     getAttribute(name) { return this.attrs.get(name); }
     removeAttribute(name) { this.attrs.delete(name); }
     getBoundingClientRect() { return { left: 0, top: 0, right: 640, width: 640, height: 480 }; }
+    getContext() { return { save() {}, restore() {}, measureText: text => ({ width: text.length * 6 }) }; }
     showModal() { this.open = true; }
     close() { this.open = false; this.dispatchEvent(new Event('close')); }
     setPointerCapture() {}
@@ -74,7 +75,7 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
   await tick();
   assert.equal(saved.at(-1)[0].meters, 1.275);
   assert.deepEqual(saved.at(-1)[0].points.map(point => [point.x, point.y]), [[100 / 640, 100 / 480], [300 / 640, 180 / 480]]);
-  tap(200, 140);
+  tap(200, 122);
   get('photo-manual-quote').dispatchEvent(new Event('click'));
   assert.equal(manual.value, 1.275);
   assert.equal(editor.receiveMeasurement(7), false);
@@ -99,12 +100,12 @@ test('a photo dimension accepts only the next Bosch reading after A and B', asyn
   await new Promise(resolve => setTimeout(resolve, 475));
   pointer('pointerup', 200, 140);
   assert.match(get('photo-status').textContent, /Trascina A o B/);
-  pointer('pointerdown', 100, 100);
-  pointer('pointermove', 60, 110);
-  pointer('pointerup', 60, 110);
+  pointer('pointerdown', 106, 105);
+  pointer('pointermove', 66, 115);
+  pointer('pointerup', 66, 115);
   await tick();
   assert.equal(saved.at(-1)[0].meters, null);
-  assert.equal(saved.at(-1)[0].points[0].x, 60 / 640);
+  assert.ok(Math.abs(saved.at(-1)[0].points[0].x - 60 / 640) < 1e-10);
   assert.equal(saved.at(-1)[0].points[1].x, 300 / 640);
   let finishWrite;
   writeGate = new Promise(resolve => { finishWrite = resolve; });

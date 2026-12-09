@@ -116,9 +116,9 @@ test('a laser reading only changes the armed wall and a pinch cannot create a wa
   assert.ok(plan().vertices[0].y > beforeMove.vertices[0].y);
   element('undo').click();
   assert.deepEqual(plan(), beforeMove);
-  pointer('pointerdown', 455, 180, 2, 'touch');
-  pointer('pointermove', 455, 215, 2, 'touch');
-  pointer('pointerup', 455, 215, 2, 'touch');
+  pointer('pointerdown', 455, 199, 2, 'touch');
+  pointer('pointermove', 455, 234, 2, 'touch');
+  pointer('pointerup', 455, 234, 2, 'touch');
   assert.equal(walls()[0].measurement, 4.5);
   assert.ok(plan().vertices[0].y > beforeMove.vertices[0].y);
   element('undo').click();

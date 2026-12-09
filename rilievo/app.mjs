@@ -20,7 +20,7 @@ const doorDialog = $('door-dialog');
 const doorOptions = [...doorDialog.querySelectorAll('[data-hinge]')];
 const toolButtons = [...document.querySelectorAll('[data-tool]')];
 const tools = {
-  select: 'Tocca una quota per modificarla. Trascina un ingombro, un’apertura o un angolo per spostarlo.',
+  select: 'Tocca una quota per modificarla. Seleziona un elemento e trascina il cerchietto per spostarlo.',
   'box-select': 'Racchiudi in un riquadro le forme e i muri da copiare.',
   move: 'Trascina un elemento o toccalo per scegliere la nuova posizione.',
   'copy-pick': 'Tocca una forma o una linea di muro da copiare.',
@@ -123,6 +123,7 @@ function refreshPlan() {
   view.render({ selection, draft, snap: marker, edit: gesture?.mode === 'edit' ? gesture.feedback : null,
     groupSelection, selectionBox: gesture?.mode === 'box-select' ? [gesture.origin, gesture.previous] : null,
     handles: vertexMode ? selectionHandles(editPreview || project) : null,
+    moveGrip: visibleMoveGrip(editPreview || project),
     corners: tool === 'select' && !vertexMode, grid: settings.grid, dimensions: settings.dimensions, light: settings.theme === 'light' });
 }
 
@@ -514,16 +515,30 @@ function editTarget(screen) {
   return elementMoveTarget(hitPlan(project, position, tolerance()), position);
 }
 
+function moveAnchor(picked, model) {
+  const item = itemFor(picked, model);
+  if (!item) return null;
+  if (picked.kind === 'obstacle') {
+    return item.kind === 'line' ? midpoint(...obstacleHandles(item)) : { x: item.x, y: item.y };
+  }
+  const wallId = picked.kind === 'wall' ? item.id : item.wallId;
+  const { a, b } = getWallPoints(model, wallId);
+  if (picked.kind === 'wall') return midpoint(a, b);
+  const ratio = item.offset / wallLength(model, wallId);
+  return { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
+}
+
+function visibleMoveGrip(model) {
+  return !vertexMode && ['select', 'move'].includes(tool) ? moveAnchor(selection, model) : null;
+}
+
 function elementMoveTarget(picked, point) {
   const item = itemFor(picked);
   if (!item) return null;
   if (picked.kind === 'obstacle') {
     return { ...picked, offset: { x: item.x - (point?.x ?? item.x), y: item.y - (point?.y ?? item.y) } };
   }
-  const wallId = picked.kind === 'wall' ? item.id : item.wallId;
-  const { a, b } = getWallPoints(project, wallId);
-  const ratio = picked.kind === 'wall' ? 0.5 : item.offset / wallLength(project, wallId);
-  const center = { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio };
+  const center = moveAnchor(picked, project);
   const origin = point ?? center;
   return { ...picked, offset: picked.kind === 'wall' ? { x: -origin.x, y: -origin.y } :
     { x: center.x - origin.x, y: center.y - origin.y } };
@@ -578,10 +593,14 @@ canvas.addEventListener('pointerdown', event => {
   const mode = event.button === 1 ? 'pan' :
     ['box-select', 'copy-pick', 'paste', 'move'].includes(tool) ? tool : selecting ? 'select' :
       ['door', 'window'].includes(tool) ? 'place' : view.dimensionAt(point) ? 'select' : 'draw';
-  const world = mode === 'move' ? view.toWorld(point) : null;
-  const edit = mode === 'move' ? elementMoveTarget(hitPlan(project, world, tolerance()), world) :
+  const grip = event.button === 0 && visibleMoveGrip(project);
+  const grabbed = grip && separation(point, view.toScreen(grip)) <= 22;
+  const world = mode === 'move' || grabbed ? view.toWorld(point) : null;
+  const edit = grabbed ? elementMoveTarget(selection, world) :
+    mode === 'move' ? elementMoveTarget(hitPlan(project, world, tolerance()), world) :
     mode === 'select' ? editTarget(point) : null;
-  gesture = { id: event.pointerId, mode, origin: point, previous: point, edit, preserveMeasurements: mode === 'move' };
+  gesture = { id: event.pointerId, mode, origin: point, previous: point, edit, grabbed,
+    preserveMeasurements: mode === 'move' || (grabbed && selection?.kind === 'wall') };
   if (event.button === 0 && (mode === 'select' || mode === 'draw' || mode === 'place') && !(vertexMode && gesture.edit)) {
     const held = gesture;
     const target = hitPlan(project, view.toWorld(point), tolerance());
@@ -628,7 +647,8 @@ canvas.addEventListener('pointermove', event => {
     gesture = next;
   } else if (gesture?.id === event.pointerId) {
     if (separation(point, gesture.origin) >= 8) gesture.moved = true;
-    const draggingMove = gesture.mode === 'move' && gesture.edit && separation(point, gesture.origin) >= 14;
+    const draggingMove = gesture.mode === 'move' && gesture.edit &&
+      separation(point, gesture.origin) >= (gesture.grabbed ? 8 : 14);
     if ((gesture.mode === 'select' && gesture.moved) || draggingMove) {
       gesture.mode = gesture.edit ? 'edit' : 'pan';
       if (['opening', 'obstacle', 'wall'].includes(gesture.edit?.kind)) selection = { kind: gesture.edit.kind, id: gesture.edit.id };
@@ -729,7 +749,8 @@ function finishPointer(event, cancelled) {
   marker = null;
   editPreview = null;
   try {
-    if (!cancelled && ended.mode === 'move' && separation(screen, ended.origin) < 18) {
+    if (!cancelled && ended.grabbed && ended.mode === 'move') announce('Trascina il cerchietto o tocca la nuova posizione.');
+    if (!cancelled && !ended.grabbed && ended.mode === 'move' && separation(screen, ended.origin) < 18) {
       if (moveTarget && itemFor(moveTarget)) {
         commit(next => {
           moveEditedItem(next, moveTarget, screen);

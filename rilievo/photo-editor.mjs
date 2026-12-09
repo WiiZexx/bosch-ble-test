@@ -70,7 +70,17 @@ function paintInk(canvas, strokes) {
   ctx.globalAlpha = 1;
 }
 
-function composite(canvas, ink, image, strokes, activeDimension = null) {
+function dimensionLabel(ctx, canvas, stroke, a, b, unit) {
+  const text = Number.isFinite(stroke.meters) ? formatMetres(stroke.meters) : 'A–B';
+  ctx.font = '600 ' + (11 * unit) + 'px system-ui, sans-serif';
+  const width = ctx.measureText(text).width + 8 * unit;
+  const height = 15 * unit;
+  const x = Math.max(width / 2, Math.min(canvas.width - width / 2, (a.x + b.x) / 2));
+  const y = Math.max(height / 2, Math.min(canvas.height - height / 2, (a.y + b.y) / 2 - 12 * unit));
+  return { text, x, y, width, height };
+}
+
+function composite(canvas, ink, image, strokes, activeDimension = null, unit = Math.max(.65, Math.min(canvas.width, canvas.height) / 650)) {
   paintInk(ink, strokes);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
@@ -82,9 +92,8 @@ function composite(canvas, ink, image, strokes, activeDimension = null) {
       ({ x: point.x * canvas.width, y: point.y * canvas.height }));
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     if (!length) continue;
-    const unit = Math.max(1, Math.min(canvas.width, canvas.height) / 420);
-    const tx = (a.y - b.y) / length * 5 * unit;
-    const ty = (b.x - a.x) / length * 5 * unit;
+    const tx = (a.y - b.y) / length * 3 * unit;
+    const ty = (b.x - a.x) / length * 3 * unit;
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
@@ -94,22 +103,27 @@ function composite(canvas, ink, image, strokes, activeDimension = null) {
       ctx.lineTo(point.x + tx, point.y + ty);
     }
     ctx.strokeStyle = palette.edge;
-    ctx.lineWidth = 4 * unit;
+    ctx.globalAlpha = .78;
+    ctx.lineWidth = 2.5 * unit;
     ctx.stroke();
     ctx.strokeStyle = palette.mark;
-    ctx.lineWidth = 1.8 * unit;
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1 * unit;
     ctx.stroke();
-    const label = Number.isFinite(stroke.meters) ? formatMetres(stroke.meters) : 'A–B · —';
-    ctx.font = '600 ' + (13 * unit) + 'px system-ui, sans-serif';
+    const label = dimensionLabel(ctx, canvas, stroke, a, b, unit);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const textWidth = ctx.measureText(label).width + 10 * unit;
-    const x = Math.max(textWidth / 2, Math.min(canvas.width - textWidth / 2, (a.x + b.x) / 2));
-    const y = Math.max(10 * unit, Math.min(canvas.height - 10 * unit, (a.y + b.y) / 2 - 13 * unit));
     ctx.fillStyle = palette.edge;
-    ctx.fillRect(x - textWidth / 2, y - 9 * unit, textWidth, 18 * unit);
+    ctx.globalAlpha = .82;
+    const box = [label.x - label.width / 2, label.y - label.height / 2, label.width, label.height];
+    if (ctx.roundRect) {
+      ctx.beginPath();
+      ctx.roundRect(...box, 4 * unit);
+      ctx.fill();
+    } else ctx.fillRect(...box);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#fff';
-    ctx.fillText(label, x, y);
+    ctx.fillText(label.text, label.x, label.y);
     ctx.restore();
   }
 }
@@ -599,7 +613,8 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
       const strokes = handleDrag ? photo.strokes.map((stroke, index) => index === handleDrag.index ?
         { ...stroke, points: handleDrag.points } : stroke) : photo.strokes;
       const active = draft?.tool === 'dimension' && !heldDimension ? strokes.length : editingDimension ?? armedDimension;
-      composite(canvas, ink, image, draft && !heldDimension ? [...strokes, draft] : strokes, active);
+      const density = canvas.width / Math.max(1, canvas.getBoundingClientRect().width);
+      composite(canvas, ink, image, draft && !heldDimension ? [...strokes, draft] : strokes, active, density);
       if (dimensionStart) {
         const ctx = canvas.getContext('2d');
         const x = dimensionStart.x * canvas.width;
@@ -612,21 +627,22 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
         ctx.strokeStyle = activePhotoMeasure.edge;
         ctx.stroke();
       }
-      if (editingDimension !== null && strokes[editingDimension]?.tool === 'dimension') {
+      const handled = editingDimension ?? armedDimension;
+      if (strokes[handled]?.tool === 'dimension' && !draft) {
         const ctx = canvas.getContext('2d');
-        const radius = Math.max(8, canvas.width / canvas.getBoundingClientRect().width * 7);
-        strokes[editingDimension].points.forEach((point, index) => {
+        const radius = 5.5 * density;
+        strokes[handled].points.forEach((point, index) => {
           const x = point.x * canvas.width;
           const y = point.y * canvas.height;
           ctx.beginPath();
           ctx.arc(x, y, radius, 0, 2 * Math.PI);
           ctx.fillStyle = activePhotoMeasure.mark;
           ctx.fill();
-          ctx.lineWidth = radius / 5;
+          ctx.lineWidth = 1.5 * density;
           ctx.strokeStyle = activePhotoMeasure.edge;
           ctx.stroke();
           ctx.fillStyle = activePhotoMeasure.edge;
-          ctx.font = '700 ' + (radius * 1.15) + 'px system-ui, sans-serif';
+          ctx.font = '700 ' + (8 * density) + 'px system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(index ? 'B' : 'A', x, y);
@@ -706,6 +722,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     const rect = canvas.getBoundingClientRect();
     const w = rect.width;
     const h = rect.height;
+    const density = canvas.width / Math.max(1, w);
     return photo.strokes.findLastIndex(stroke => {
       if (stroke.tool !== 'dimension') return false;
       const [a, b] = stroke.points;
@@ -713,8 +730,17 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
       const dy = (b.y - a.y) * h;
       const x = (point.x - a.x) * w;
       const y = (point.y - a.y) * h;
-      const t = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy)));
-      return Math.hypot(x - dx * t, y - dy * t) < 14;
+      const lengthSquared = dx * dx + dy * dy;
+      if (!lengthSquared) return false;
+      const t = Math.max(0, Math.min(1, (x * dx + y * dy) / lengthSquared));
+      if (Math.hypot(x - dx * t, y - dy * t) < 14) return true;
+      const scale = p => ({ x: p.x * canvas.width, y: p.y * canvas.height });
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      const label = dimensionLabel(ctx, canvas, stroke, scale(a), scale(b), density);
+      ctx.restore();
+      return Math.abs(point.x * canvas.width - label.x) <= label.width / 2 + 5 * density &&
+        Math.abs(point.y * canvas.height - label.y) <= label.height / 2 + 5 * density;
     });
   }
 
@@ -736,12 +762,14 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     activePointer = event.pointerId;
     canvas.setPointerCapture(activePointer);
     const start = point(event);
-    const editing = photo.strokes[editingDimension];
-    const handle = editing?.points.findIndex(endpoint => separation(endpoint, start) <= 21) ?? -1;
+    const selected = editingDimension ?? armedDimension;
+    const editing = photo.strokes[selected];
+    const handle = editing?.points.reduce((best, endpoint, index) =>
+      separation(endpoint, start) < best.distance ? { index, distance: separation(endpoint, start) } : best,
+    { index: -1, distance: 23 }).index ?? -1;
     if (handle >= 0) {
-      armedDimension = null;
-      updateLaser();
-      handleDrag = { index: editingDimension, handle, points: [...editing.points] };
+      editingDimension = selected;
+      handleDrag = { index: selected, handle, start, endpoint: editing.points[handle], points: [...editing.points] };
       return;
     }
     editingDimension = null;
@@ -763,10 +791,26 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
     }
     draw();
   });
+  function dragEndpoint(edit, event) {
+    const position = point(event);
+    if (separation(edit.start, position) < 2) {
+      edit.points[edit.handle] = edit.endpoint;
+      return;
+    }
+    if (armedDimension !== null) {
+      armedDimension = null;
+      updateLaser();
+    }
+    const clamp = value => Math.max(0, Math.min(1, value));
+    edit.points[edit.handle] = {
+      x: clamp(edit.endpoint.x + position.x - edit.start.x),
+      y: clamp(edit.endpoint.y + position.y - edit.start.y)
+    };
+  }
   canvas.addEventListener('pointermove', event => {
     if (event.pointerId !== activePointer) return;
     if (handleDrag) {
-      handleDrag.points[handleDrag.handle] = point(event);
+      dragEndpoint(handleDrag, event);
       draw();
       return;
     }
@@ -785,7 +829,7 @@ export function createPhotoEditor({ bindAction, persist, share, laserState, conn
       activePointer = undefined;
       if (released) {
         const original = photo.strokes[edit.index];
-        edit.points[edit.handle] = point(event);
+        dragEndpoint(edit, event);
         if (separation(edit.points[edit.handle], original.points[edit.handle]) < 2) {
           armDimension(edit.index);
         } else if (separation(...edit.points) >= 8) {
